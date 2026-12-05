@@ -1,0 +1,22 @@
+"use client";
+
+export function Footer() {
+  return (
+    <footer className="mt-auto w-full border-t border-white/[0.06] bg-[#131314]">
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-1.5 px-4 py-4 text-center text-xs text-[#9AA0A6] sm:flex-row sm:px-6 sm:text-left">
+        <p>© 2026 MindHerbs AI Video Generator. All Rights Reserved.</p>
+        <p>
+          Designed &amp; Developed by{" "}
+          <a
+            href="https://sahas-abhishek.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-[#C4C7C5] underline decoration-white/20 underline-offset-4 transition-colors hover:text-white hover:decoration-[#4285F4]"
+          >
+            Sahas Abhishek
+          </a>
+        </p>
+      </div>
+    </footer>
+  );
+}

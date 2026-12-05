@@ -1,26 +1,164 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: #131314;
+  --color-surface: #1e1f20;
+  --color-surface-hover: #282a2c;
+  --color-foreground: #e3e3e3;
+  --color-muted: #9aa0a6;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-subtitle: var(--font-outfit), var(--font-jakarta), ui-sans-serif, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: #131314;
+  color: #e3e3e3;
+}
+
+/* Signature Gemini gradient text and shimmer utilities */
+.gemini-gradient-text {
+  background: linear-gradient(90deg, #4285f4 0%, #9b72cb 52%, #10b981 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gemini-gradient-border {
+  position: relative;
+}
+
+.gemini-focus-glow:focus-within {
+  box-shadow:
+    0 0 0 1px rgba(155, 114, 203, 0.45),
+    0 0 28px -6px rgba(66, 133, 244, 0.28),
+    0 0 24px -8px rgba(16, 185, 129, 0.22);
+}
+
+/* Subtle AI Shimmer Loading Effect */
+@keyframes aiShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.ai-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: #1e1f20;
+}
+
+.ai-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(66, 133, 244, 0.1) 28%,
+    rgba(155, 114, 203, 0.14) 50%,
+    rgba(16, 185, 129, 0.1) 72%,
+    transparent 100%
+  );
+  animation: aiShimmer 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Smooth Ken Burns Motion Variants */
+@keyframes kenBurnsZoomIn {
+  0% {
+    transform: scale(1) translate3d(0%, 0%, 0);
+  }
+  100% {
+    transform: scale(1.12) translate3d(-1.5%, -1%, 0);
+  }
+}
+
+@keyframes kenBurnsZoomOut {
+  0% {
+    transform: scale(1.13) translate3d(1.5%, 1%, 0);
+  }
+  100% {
+    transform: scale(1.01) translate3d(-1%, -0.5%, 0);
+  }
+}
+
+@keyframes kenBurnsPanRight {
+  0% {
+    transform: scale(1.1) translate3d(-2.5%, 0.5%, 0);
+  }
+  100% {
+    transform: scale(1.13) translate3d(2.5%, -1%, 0);
+  }
+}
+
+@keyframes kenBurnsPanLeft {
+  0% {
+    transform: scale(1.1) translate3d(2.5%, -0.5%, 0);
+  }
+  100% {
+    transform: scale(1.14) translate3d(-2.5%, 1%, 0);
+  }
+}
+
+.animate-kb-0 {
+  animation: kenBurnsZoomIn 9s ease-in-out forwards;
+}
+
+.animate-kb-1 {
+  animation: kenBurnsPanRight 9s ease-in-out forwards;
+}
+
+.animate-kb-2 {
+  animation: kenBurnsZoomOut 9s ease-in-out forwards;
+}
+
+.animate-kb-3 {
+  animation: kenBurnsPanLeft 9s ease-in-out forwards;
+}
+
+.kb-paused {
+  animation-play-state: paused !important;
+}
+
+/* Subtle Gemini Studio Entrance */
+@keyframes fadeSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-slide-up {
+  animation: fadeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Clean subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #131314;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #282a2c;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3c4043;
 }
