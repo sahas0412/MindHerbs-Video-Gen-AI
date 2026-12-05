@@ -1,39 +1,51 @@
 "use client";
 
 import { GeminiSparkle } from "@/components/GeminiSparkle";
-import type { AnimationStyle } from "@/lib/types";
+import { GHIBLI_STYLE_LABEL, type AspectRatio } from "@/lib/types";
 
 interface StudioSkeletonProps {
   prompt: string;
-  style: AnimationStyle;
+  aspectRatio: AspectRatio;
 }
 
-export function StudioSkeleton({ prompt, style }: StudioSkeletonProps) {
+export function StudioSkeleton({ prompt, aspectRatio }: StudioSkeletonProps) {
+  const isVertical = aspectRatio === "9:16";
+
   return (
     <div className="animate-fade-slide-up mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-      {/* Prompt & Style Pill Header */}
+      {/* Prompt & Ghibli Edition Pill Header */}
       <div className="mx-auto mb-6 flex max-w-4xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#1E1F20] px-4 py-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex min-w-0 items-center gap-2.5">
           <GeminiSparkle className="h-4 w-4 shrink-0" animate />
           <p className="truncate text-sm text-[#E3E3E3]">{prompt}</p>
         </div>
-        <span className="shrink-0 rounded-full border border-white/10 bg-[#131314] px-3 py-1 text-xs text-[#C4C7C5]">
-          {style}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="rounded-full border border-white/10 bg-[#131314] px-2.5 py-1 text-xs text-[#C4C7C5]">
+            {aspectRatio}
+          </span>
+          <span className="rounded-full border border-white/10 bg-[#131314] px-3 py-1 text-xs text-[#C4C7C5]">
+            {GHIBLI_STYLE_LABEL}
+          </span>
+        </div>
       </div>
 
-      {/* 16:9 Cinema Shimmer Frame */}
-      <div className="mx-auto aspect-video w-full max-w-4xl overflow-hidden rounded-2xl border border-white/10 ai-shimmer flex flex-col items-center justify-center gap-3 px-6 text-center">
+      {/* Aspect-Aware Cinema Shimmer Frame */}
+      <div
+        className={`ai-shimmer mx-auto flex flex-col items-center justify-center gap-3 overflow-hidden rounded-2xl border border-white/10 px-6 text-center ${
+          isVertical
+            ? "aspect-[9/16] max-h-[640px] w-full max-w-[360px]"
+            : "aspect-video w-full max-w-4xl"
+        }`}
+      >
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-[#131314]/80 shadow-lg">
           <GeminiSparkle className="h-6 w-6 animate-spin" />
         </div>
         <div className="space-y-1">
           <p className="font-display text-base font-medium text-[#E3E3E3]">
-            Directing your animated story...
+            Directing your Studio Ghibli story...
           </p>
           <p className="text-xs text-[#9AA0A6]">
-            Scripting 4 consistent scenes, voiceover narration, and visual
-            prompts
+            Locking character bible, 4 consistent scenes, and voiceover
           </p>
         </div>
       </div>
@@ -45,7 +57,11 @@ export function StudioSkeleton({ prompt, style }: StudioSkeletonProps) {
             key={idx}
             className="overflow-hidden rounded-2xl border border-white/10 bg-[#1E1F20]"
           >
-            <div className="ai-shimmer aspect-video w-full border-b border-white/5" />
+            <div
+              className={`ai-shimmer w-full border-b border-white/5 ${
+                isVertical ? "mx-auto aspect-[9/16] max-h-60" : "aspect-video"
+              }`}
+            />
             <div className="space-y-2.5 p-3.5">
               <div className="ai-shimmer h-3 w-16 rounded-full" />
               <div className="ai-shimmer h-14 w-full rounded-xl" />

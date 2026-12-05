@@ -101,7 +101,7 @@ export function drawAtmosphericEffect(
 ) {
   ctx.save();
 
-  // Subtle slow volumetric light sweep for cinematic depth
+  // Subtle slow volumetric light sweep & drifting painted cloud wisps for Studio Ghibli depth
   const beamX = width * (0.25 + 0.5 * ((Math.sin(timeSec * 0.35) + 1) / 2));
   const beamGrad = ctx.createRadialGradient(
     beamX,
@@ -111,10 +111,32 @@ export function drawAtmosphericEffect(
     height * 0.35,
     width * 0.55
   );
-  beamGrad.addColorStop(0, "rgba(255, 255, 255, 0.06)");
+  beamGrad.addColorStop(0, "rgba(255, 250, 235, 0.07)");
   beamGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
   ctx.fillStyle = beamGrad;
   ctx.fillRect(0, 0, width, height);
+
+  // Soft drifting wind cloud wisps across upper atmosphere
+  for (let c = 0; c < 3; c++) {
+    const cx =
+      (((width * (0.2 + c * 0.35) + timeSec * (14 + c * 5)) % (width * 1.4)) -
+        width * 0.2);
+    const cy = height * (0.14 + c * 0.08);
+    const wispGrad = ctx.createRadialGradient(
+      cx,
+      cy,
+      8,
+      cx,
+      cy,
+      width * 0.22
+    );
+    wispGrad.addColorStop(0, "rgba(255, 255, 255, 0.075)");
+    wispGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = wispGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, width * 0.22, height * 0.06, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   for (const p of particles) {
     const px =
@@ -269,29 +291,32 @@ export function drawStyledSubtitleOverlay(
   const trimmed = narration.trim();
   if (!trimmed) return;
 
-  const gradient = ctx.createLinearGradient(0, height - 220, 0, height);
+  const isPortrait = height > width;
+  const gradientHeight = isPortrait ? 280 : 220;
+  const gradient = ctx.createLinearGradient(0, height - gradientHeight, 0, height);
   gradient.addColorStop(0, "rgba(19, 19, 20, 0)");
-  gradient.addColorStop(1, "rgba(19, 19, 20, 0.74)");
+  gradient.addColorStop(1, "rgba(19, 19, 20, 0.76)");
   ctx.fillStyle = gradient;
-  ctx.fillRect(0, height - 220, width, 220);
+  ctx.fillRect(0, height - gradientHeight, width, gradientHeight);
 
-  ctx.font =
-    '600 30px "Outfit", "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+  const fontSize = isPortrait ? 27 : 30;
+  ctx.font = `600 ${fontSize}px "Outfit", "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const maxTextWidth = width - 220;
+  const horizontalMargin = isPortrait ? 88 : 220;
+  const maxTextWidth = Math.max(240, width - horizontalMargin);
   const lines = wrapSubtitleLines(ctx, trimmed, maxTextWidth);
   if (lines.length === 0) return;
 
-  const lineHeight = 40;
+  const lineHeight = isPortrait ? 36 : 40;
   const longestLineWidth = Math.max(
     ...lines.map((line) => ctx.measureText(line).width)
   );
-  const boxWidth = Math.min(width - 120, longestLineWidth + 60);
+  const boxWidth = Math.min(width - 48, longestLineWidth + 56);
   const boxHeight = lines.length * lineHeight + 24;
   const boxX = (width - boxWidth) / 2;
-  const boxY = height - boxHeight - 36;
+  const boxY = height - boxHeight - (isPortrait ? 54 : 36);
 
   ctx.save();
   ctx.beginPath();

@@ -1,18 +1,22 @@
 "use client";
 
 import { GeminiSparkle } from "@/components/GeminiSparkle";
-import type { AnimationStyle, OutputMode } from "@/lib/types";
+import {
+  GHIBLI_STYLE_LABEL,
+  type AspectRatio,
+  type OutputMode,
+} from "@/lib/types";
 
 interface HeaderProps {
-  activeStyle?: AnimationStyle;
   outputMode?: OutputMode;
+  aspectRatio?: AspectRatio;
   isStudioView?: boolean;
   onResetHome?: () => void;
 }
 
 export function Header({
-  activeStyle,
   outputMode,
+  aspectRatio,
   isStudioView = false,
   onResetHome,
 }: HeaderProps) {
@@ -39,8 +43,13 @@ export function Header({
           </div>
         </button>
 
-        {isStudioView && activeStyle && (
+        {isStudioView && (
           <div className="hidden items-center gap-2 sm:flex">
+            {aspectRatio && (
+              <span className="rounded-full border border-white/10 bg-[#1E1F20] px-2.5 py-1 text-xs font-medium text-[#C4C7C5]">
+                {aspectRatio}
+              </span>
+            )}
             {outputMode && (
               <span className="rounded-full border border-white/10 bg-[#1E1F20] px-3 py-1 text-xs font-medium text-[#E3E3E3]">
                 {outputMode === "video" ? "4 Animated Clips" : "4 Story Images"}
@@ -48,7 +57,7 @@ export function Header({
             )}
             <div className="flex items-center gap-2 rounded-full border border-white/10 bg-[#1E1F20] px-3 py-1 text-xs text-[#C4C7C5]">
               <GeminiSparkle className="h-3.5 w-3.5" />
-              <span>{activeStyle}</span>
+              <span>{GHIBLI_STYLE_LABEL}</span>
             </div>
           </div>
         )}

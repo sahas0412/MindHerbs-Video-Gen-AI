@@ -2,17 +2,24 @@
 
 import { useState } from "react";
 import {
+  Check,
   ChevronDown,
   Download,
   Film,
+  Lock,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import type { OutputMode, SceneItem } from "@/lib/types";
+import type { AspectRatio, OutputMode, SceneItem } from "@/lib/types";
 import { estimateSceneDurationMs } from "@/lib/videoExporter";
 
 interface StoryboardGridProps {
   outputMode: OutputMode;
+  aspectRatio: AspectRatio;
+  characterBible: string;
+  characterSeed: number;
+  onUpdateCharacterBible: (nextBible: string) => void;
+  onApplyCharacterBibleToAll: () => void;
   scenes: SceneItem[];
   activeSceneIndex: number;
   imageStates: Record<number, "loading" | "loaded" | "error">;
@@ -25,6 +32,11 @@ interface StoryboardGridProps {
 
 export function StoryboardGrid({
   outputMode,
+  aspectRatio,
+  characterBible,
+  characterSeed,
+  onUpdateCharacterBible,
+  onApplyCharacterBibleToAll,
   scenes,
   activeSceneIndex,
   imageStates,
@@ -37,6 +49,7 @@ export function StoryboardGrid({
   const [expandedPrompts, setExpandedPrompts] = useState<
     Record<number, boolean>
   >({});
+  const [appliedFlash, setAppliedFlash] = useState(false);
 
   const togglePromptInspector = (sceneNumber: number) => {
     setExpandedPrompts((prev) => ({
@@ -45,22 +58,69 @@ export function StoryboardGrid({
     }));
   };
 
+  const handleApplyCharacter = () => {
+    onApplyCharacterBibleToAll();
+    setAppliedFlash(true);
+    setTimeout(() => setAppliedFlash(false), 1800);
+  };
+
+  const isVertical = aspectRatio === "9:16";
+
   return (
     <section
       aria-label="Editable Storyboard Scenes"
       className="mx-auto mt-8 w-full max-w-6xl"
     >
+      {/* Compact Editable Character Lock Pill */}
+      <div className="mb-6 rounded-2xl border border-white/10 bg-[#1E1F20] p-3.5 sm:px-4">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/30 bg-[#131314] px-2.5 py-1 text-[11px] font-medium text-[#10B981]">
+              <Lock className="h-3 w-3" />
+              Character Lock
+            </span>
+            <span className="rounded-full border border-white/10 bg-[#131314] px-2 py-0.5 text-[10px] text-[#9AA0A6]">
+              Seed #{characterSeed}
+            </span>
+          </div>
+
+          <div className="flex flex-1 items-center gap-2">
+            <input
+              type="text"
+              value={characterBible}
+              onChange={(e) => onUpdateCharacterBible(e.target.value)}
+              aria-label="Character appearance lock description"
+              className="w-full rounded-xl border border-white/10 bg-[#131314]/80 px-3 py-1.5 text-xs text-[#E3E3E3] placeholder-[#9AA0A6] focus:border-[#4285F4]/60 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleApplyCharacter}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-[#282A2C] px-3 py-1.5 text-xs font-medium text-[#E3E3E3] transition-colors hover:border-white/20 hover:bg-[#343639]"
+            >
+              {appliedFlash ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[#10B981]" />
+                  <span>Locked</span>
+                </>
+              ) : (
+                <span>Apply &amp; Sync</span>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div className="mb-4 flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-[#9B72CB]" />
           <h3 className="font-display text-sm font-semibold tracking-tight text-[#E3E3E3]">
             {outputMode === "video"
-              ? "Animated Scene Clips (4)"
-              : "Storyboard Scenes (4)"}
+              ? "Animated Ghibli Clips (4)"
+              : "Ghibli Storyboard Scenes (4)"}
           </h3>
         </div>
         <span className="text-xs text-[#9AA0A6]">
-          Edit narration, download clip, or regenerate
+          Character lock stays identical on Regenerate
         </span>
       </div>
 
@@ -86,12 +146,16 @@ export function StoryboardGrid({
                   : "border-white/10 hover:border-white/20 hover:bg-[#232527]"
               }`}
             >
-              {/* Clickable 16:9 Scene Preview (Video Clip or HD Image) */}
+              {/* Aspect-Aware Clickable Scene Preview */}
               <button
                 type="button"
                 onClick={() => onSelectScene(index)}
                 aria-label={`Select Scene ${scene.sceneNumber}`}
-                className="relative aspect-video w-full overflow-hidden bg-[#131314] text-left focus:outline-none"
+                className={`relative w-full overflow-hidden bg-[#131314] text-left focus:outline-none ${
+                  isVertical
+                    ? "mx-auto aspect-[9/16] max-h-64"
+                    : "aspect-video"
+                }`}
               >
                 {hasVideoClip ? (
                   <video
@@ -122,14 +186,14 @@ export function StoryboardGrid({
                     <span className="text-[11px] font-medium text-[#C4C7C5]">
                       {outputMode === "video"
                         ? "Animating clip..."
-                        : "Rendering HD..."}
+                        : "Rendering Ghibli..."}
                     </span>
                   </div>
                 )}
 
                 {imgStatus === "error" && (
                   <div className="absolute inset-0 flex items-center justify-center bg-[#1E1F20] px-3 text-center text-[11px] text-[#9AA0A6]">
-                    Failed to render — click Regenerate
+                    Click Regenerate to refresh frame
                   </div>
                 )}
 
@@ -177,7 +241,7 @@ export function StoryboardGrid({
                       htmlFor={`scene-prompt-${scene.sceneNumber}`}
                       className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[#9AA0A6]"
                     >
-                      Visual Prompt
+                      Locked Visual Prompt
                     </label>
                     <textarea
                       id={`scene-prompt-${scene.sceneNumber}`}

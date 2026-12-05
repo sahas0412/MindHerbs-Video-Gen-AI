@@ -11,18 +11,15 @@ import {
   X,
 } from "lucide-react";
 import {
-  ANIMATION_STYLES,
   GEMINI_VOICES,
-  type AnimationStyle,
+  GHIBLI_STYLE_PROMPT,
+  type AspectRatio,
   type GeneratedStoryResponse,
   type OutputMode,
   type SceneItem,
   type StarterPrompt,
 } from "@/lib/types";
-import {
-  buildPollinationsImageUrl,
-  createRandomSeed,
-} from "@/lib/pollinations";
+import { buildPollinationsImageUrl } from "@/lib/pollinations";
 import { renderAnimatedSceneClip } from "@/lib/clipAnimator";
 import {
   exportAnimatedVideo,
@@ -38,7 +35,9 @@ import { Footer } from "@/components/Footer";
 
 type ImageLoadState = "loading" | "loaded" | "error";
 
-async function measureAudioDurationMs(audioUrl: string): Promise<number | undefined> {
+async function measureAudioDurationMs(
+  audioUrl: string
+): Promise<number | undefined> {
   return new Promise((resolve) => {
     const audio = new Audio();
     audio.preload = "metadata";
@@ -69,9 +68,10 @@ async function fetchNaturalVoiceover(
     if (!res.ok) return {};
     const data = (await res.json()) as {
       status?: string;
+      fallbackToBrowserTTS?: boolean;
       audioDataUrl?: string;
     };
-    if (data.status === "ok" && data.audioDataUrl) {
+    if (!data.fallbackToBrowserTTS && data.status === "ok" && data.audioDataUrl) {
       const durationMs = await measureAudioDurationMs(data.audioDataUrl);
       return { audioUrl: data.audioDataUrl, durationMs };
     }
@@ -81,16 +81,25 @@ async function fetchNaturalVoiceover(
   }
 }
 
-async function tryCloudVideoClip(
+async function tryCloudKeyframeToVideo(
+  keyframeDataUrl: string,
   prompt: string,
   seed: number,
+  aspectRatio: AspectRatio,
   signal: AbortSignal
 ): Promise<{ videoUrl?: string; provider?: string }> {
   try {
     const res = await fetch("/api/scene-video", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, seed }),
+      body: JSON.stringify({
+        keyframeDataUrl: keyframeDataUrl.startsWith("data:image/")
+          ? keyframeDataUrl
+          : undefined,
+        prompt,
+        seed,
+        aspectRatio,
+      }),
       signal,
     });
     if (!res.ok) return {};
@@ -106,7 +115,7 @@ async function tryCloudVideoClip(
     }
 
     if (data.status === "pending" && data.interactionId) {
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 20; i++) {
         if (signal.aborted) return {};
         await new Promise((r) => setTimeout(r, 3000));
         const pollRes = await fetch(
@@ -131,9 +140,11 @@ async function tryCloudVideoClip(
   }
 }
 
-async function resolveSceneImageAsset(
+async function resolveSceneKeyframe(
   scene: SceneItem,
-  style: AnimationStyle,
+  characterBible: string,
+  characterSeed: number,
+  aspectRatio: AspectRatio,
   signal: AbortSignal
 ): Promise<{ url: string; provider?: string }> {
   const startRes = await fetch("/api/scene-image", {
@@ -142,18 +153,15 @@ async function resolveSceneImageAsset(
     body: JSON.stringify({
       imageUrl: scene.imageUrl,
       prompt: scene.imagePrompt,
-      seed: scene.seed,
-      style,
+      characterBible,
+      seed: characterSeed,
+      aspectRatio,
     }),
     signal,
   });
 
-  if (!startRes.ok) {
-    throw new Error(`Failed to request Scene ${scene.sceneNumber} visual.`);
-  }
-
   const startData = (await startRes.json()) as {
-    status?: "done" | "pending" | "error";
+    status?: "done" | "pending";
     provider?: string;
     dataUrl?: string;
     jobId?: string;
@@ -163,69 +171,72 @@ async function resolveSceneImageAsset(
     return { url: startData.dataUrl, provider: startData.provider };
   }
 
-  if (startData.status !== "pending" || !startData.jobId) {
-    throw new Error(`Unable to start Scene ${scene.sceneNumber} visual.`);
-  }
-
-  const jobId = startData.jobId;
-  for (let attempt = 0; attempt < 55; attempt++) {
-    if (signal.aborted) {
-      throw new DOMException("Cancelled", "AbortError");
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    if (signal.aborted) {
-      throw new DOMException("Cancelled", "AbortError");
-    }
-
-    const pollRes = await fetch(
-      `/api/scene-image?jobId=${encodeURIComponent(jobId)}`,
-      { signal }
-    );
-    if (!pollRes.ok) continue;
-
-    const pollData = (await pollRes.json()) as {
-      status?: "done" | "pending" | "error";
-      proxyUrl?: string;
-      dataUrl?: string;
-    };
-
-    if (pollData.status === "error") {
-      throw new Error(`Scene ${scene.sceneNumber} generation failed.`);
-    }
-
-    if (pollData.status === "done") {
-      if (pollData.dataUrl) {
-        return { url: pollData.dataUrl, provider: startData.provider };
+  if (startData.status === "pending" && startData.jobId) {
+    const jobId = startData.jobId;
+    for (let attempt = 0; attempt < 22; attempt++) {
+      if (signal.aborted) {
+        throw new DOMException("Cancelled", "AbortError");
       }
-      if (pollData.proxyUrl) {
-        const imgRes = await fetch(pollData.proxyUrl, { signal });
-        if (!imgRes.ok) {
-          throw new Error(`Failed to fetch Scene ${scene.sceneNumber} image.`);
+
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (signal.aborted) {
+        throw new DOMException("Cancelled", "AbortError");
+      }
+
+      const pollRes = await fetch(
+        `/api/scene-image?jobId=${encodeURIComponent(jobId)}&aspectRatio=${aspectRatio}&seed=${characterSeed}&prompt=${encodeURIComponent(scene.imagePrompt.slice(0, 80))}`,
+        { signal }
+      );
+      if (!pollRes.ok) continue;
+
+      const pollData = (await pollRes.json()) as {
+        status?: "done" | "pending";
+        proxyUrl?: string;
+        dataUrl?: string;
+      };
+
+      if (pollData.status === "done") {
+        if (pollData.dataUrl) {
+          return { url: pollData.dataUrl, provider: startData.provider };
         }
-        const blob = await imgRes.blob();
-        return {
-          url: URL.createObjectURL(blob),
-          provider: startData.provider,
-        };
+        if (pollData.proxyUrl) {
+          const imgRes = await fetch(pollData.proxyUrl, { signal });
+          if (imgRes.ok) {
+            const blob = await imgRes.blob();
+            return {
+              url: URL.createObjectURL(blob),
+              provider: startData.provider,
+            };
+          }
+        }
       }
     }
   }
 
-  throw new Error(`Scene ${scene.sceneNumber} timed out while rendering.`);
+  // Guaranteed Studio Ghibli atmospheric keyframe fallback — never show a broken frame
+  const fallbackRes = await fetch(
+    `/api/scene-image?fallback=1&aspectRatio=${aspectRatio}&seed=${characterSeed}&prompt=${encodeURIComponent(scene.imagePrompt.slice(0, 80))}`,
+    { signal }
+  );
+  const fallbackData = (await fallbackRes.json()) as { dataUrl?: string };
+  if (fallbackData.dataUrl) {
+    return { url: fallbackData.dataUrl, provider: "ghibli-fallback" };
+  }
+
+  throw new Error("Keyframe unavailable");
 }
 
 export function VideoStudio() {
   const [prompt, setPrompt] = useState("");
-  const [style, setStyle] = useState<AnimationStyle>(ANIMATION_STYLES[0]);
   const [outputMode, setOutputMode] = useState<OutputMode>("video");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [selectedVoice, setSelectedVoice] = useState<string>(
     GEMINI_VOICES[0].id
   );
   const [showSubtitles, setShowSubtitles] = useState(true);
 
   const [isGenerating, setIsGenerating] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [validationAlert, setValidationAlert] = useState<string | null>(null);
 
   const [story, setStory] = useState<GeneratedStoryResponse | null>(null);
   const [activeSceneIndex, setActiveSceneIndex] = useState(0);
@@ -286,6 +297,7 @@ export function VideoStudio() {
     (
       scene: SceneItem,
       imageUrl: string,
+      ratio: AspectRatio,
       audioDataUrl: string | undefined,
       subtitlesEnabled: boolean,
       signal: AbortSignal
@@ -296,6 +308,7 @@ export function VideoStudio() {
           const clip = await renderAnimatedSceneClip({
             scene,
             imageUrl,
+            aspectRatio: ratio,
             audioDataUrl,
             showSubtitles: subtitlesEnabled,
             signal,
@@ -313,7 +326,6 @@ export function VideoStudio() {
           setImageStates((prev) => ({ ...prev, [scene.sceneNumber]: "loaded" }));
         } catch (err) {
           if (err instanceof DOMException && err.name === "AbortError") return;
-          // Fallback to still image cleanly if clip MediaRecorder is unavailable
           setImageStates((prev) => ({ ...prev, [scene.sceneNumber]: "loaded" }));
         }
       });
@@ -321,47 +333,28 @@ export function VideoStudio() {
     [updateScene]
   );
 
-  const resolveSingleScenePipeline = useCallback(
+  const resolveTwoStepScenePipeline = useCallback(
     async (
       scene: SceneItem,
-      storyStyle: AnimationStyle,
+      characterBible: string,
+      characterSeed: number,
       mode: OutputMode,
+      ratio: AspectRatio,
       voice: string,
       subtitlesEnabled: boolean,
       signal: AbortSignal
     ) => {
       try {
-        // Run natural Gemini 3.8 TTS voiceover + HD image (and cloud video check) concurrently
         const ttsPromise = fetchNaturalVoiceover(scene.narration, voice, signal);
 
-        if (mode === "video") {
-          const cloudVid = await tryCloudVideoClip(
-            scene.imagePrompt,
-            scene.seed,
-            signal
-          );
-          if (signal.aborted) return;
-          if (cloudVid.videoUrl) {
-            const tts = await ttsPromise;
-            updateScene(scene.sceneNumber, (current) => ({
-              ...current,
-              resolvedVideoUrl: cloudVid.videoUrl,
-              videoSource: cloudVid.provider,
-              resolvedAudioUrl: tts.audioUrl,
-              audioDurationMs: tts.durationMs,
-            }));
-            setImageStates((prev) => ({
-              ...prev,
-              [scene.sceneNumber]: "loaded",
-            }));
-            return;
-          }
-        }
-
-        const [imgAsset, tts] = await Promise.all([
-          resolveSceneImageAsset(scene, storyStyle, signal),
-          ttsPromise,
-        ]);
+        // Step 1: Generate locked Studio Ghibli keyframe image first
+        const imgAsset = await resolveSceneKeyframe(
+          scene,
+          characterBible,
+          characterSeed,
+          ratio,
+          signal
+        );
 
         if (signal.aborted) {
           if (imgAsset.url.startsWith("blob:")) {
@@ -374,6 +367,9 @@ export function VideoStudio() {
           createdBlobUrlsRef.current.add(imgAsset.url);
         }
 
+        const tts = await ttsPromise;
+        if (signal.aborted) return;
+
         updateScene(scene.sceneNumber, (current) => ({
           ...current,
           resolvedImageUrl: imgAsset.url,
@@ -382,20 +378,39 @@ export function VideoStudio() {
           audioDurationMs: tts.durationMs,
         }));
 
-        if (mode === "video") {
-          enqueueClipRender(
-            scene,
-            imgAsset.url,
-            tts.audioUrl,
-            subtitlesEnabled,
-            signal
-          );
-        } else {
-          setImageStates((prev) => ({
-            ...prev,
-            [scene.sceneNumber]: "loaded",
-          }));
+        if (mode === "images") {
+          setImageStates((prev) => ({ ...prev, [scene.sceneNumber]: "loaded" }));
+          return;
         }
+
+        // Step 2: Animate the exact locked keyframe via cloud I2V or smooth 2.5D parallax fallback
+        const cloudVid = await tryCloudKeyframeToVideo(
+          imgAsset.url,
+          scene.imagePrompt,
+          characterSeed,
+          ratio,
+          signal
+        );
+        if (signal.aborted) return;
+
+        if (cloudVid.videoUrl) {
+          updateScene(scene.sceneNumber, (current) => ({
+            ...current,
+            resolvedVideoUrl: cloudVid.videoUrl,
+            videoSource: cloudVid.provider,
+          }));
+          setImageStates((prev) => ({ ...prev, [scene.sceneNumber]: "loaded" }));
+          return;
+        }
+
+        enqueueClipRender(
+          scene,
+          imgAsset.url,
+          ratio,
+          tts.audioUrl,
+          subtitlesEnabled,
+          signal
+        );
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setImageStates((prev) => ({ ...prev, [scene.sceneNumber]: "error" }));
@@ -414,13 +429,14 @@ export function VideoStudio() {
       const controller = new AbortController();
       pipelineAbortRef.current = controller;
 
-      // Resolve Scene 1 first so the player displays it right away, then Scenes 2-4
       const [firstScene, ...restScenes] = generated.scenes;
       if (firstScene) {
-        await resolveSingleScenePipeline(
+        await resolveTwoStepScenePipeline(
           firstScene,
-          generated.style,
+          generated.characterBible,
+          generated.characterSeed,
           generated.outputMode,
+          generated.aspectRatio,
           voice,
           subtitlesEnabled,
           controller.signal
@@ -430,19 +446,25 @@ export function VideoStudio() {
       if (controller.signal.aborted || restScenes.length === 0) return;
 
       await Promise.all(
-        restScenes.map((scene) =>
-          resolveSingleScenePipeline(
+        restScenes.map(async (scene, idx) => {
+          if (idx > 0) {
+            await new Promise((r) => setTimeout(r, idx * 800));
+            if (controller.signal.aborted) return;
+          }
+          await resolveTwoStepScenePipeline(
             scene,
-            generated.style,
+            generated.characterBible,
+            generated.characterSeed,
             generated.outputMode,
+            generated.aspectRatio,
             voice,
             subtitlesEnabled,
             controller.signal
-          )
-        )
+          );
+        })
       );
     },
-    [resolveSingleScenePipeline]
+    [resolveTwoStepScenePipeline]
   );
 
   const handleResetToHome = useCallback(() => {
@@ -455,40 +477,47 @@ export function VideoStudio() {
     setActiveSceneIndex(0);
     setHasCompletedPlayback(false);
     setImageStates({});
-    setErrorMessage(null);
+    setValidationAlert(null);
   }, [stopPlayback, revokeAllCreatedBlobs]);
 
   const handleSelectStarter = useCallback((starter: StarterPrompt) => {
     setPrompt(starter.prompt);
-    setStyle(starter.style);
-    setErrorMessage(null);
+    setValidationAlert(null);
   }, []);
 
   const handleGenerate = useCallback(async () => {
     const trimmed = prompt.trim();
-    if (trimmed.length < 3 || isGenerating) return;
+    if (trimmed.length < 3) {
+      setValidationAlert("Please enter a story idea of at least 3 characters.");
+      return;
+    }
+    if (isGenerating) return;
 
     stopPlayback();
     pipelineAbortRef.current?.abort();
     revokeAllCreatedBlobs();
-    setErrorMessage(null);
+    setValidationAlert(null);
     setIsGenerating(true);
 
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: trimmed, style, outputMode }),
+        body: JSON.stringify({
+          prompt: trimmed,
+          outputMode,
+          aspectRatio,
+        }),
       });
 
       const data = await res.json();
-
       if (!res.ok) {
-        throw new Error(
+        setValidationAlert(
           typeof data?.error === "string"
             ? data.error
-            : "Failed to generate animated story."
+            : "Please enter a valid story prompt."
         );
+        return;
       }
 
       const generated = data as GeneratedStoryResponse;
@@ -504,19 +533,13 @@ export function VideoStudio() {
       setIsPlaying(false);
 
       void runStoryMediaPipeline(generated, selectedVoice, showSubtitles);
-    } catch (err: unknown) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong while generating your video."
-      );
     } finally {
       setIsGenerating(false);
     }
   }, [
     prompt,
-    style,
     outputMode,
+    aspectRatio,
     selectedVoice,
     showSubtitles,
     isGenerating,
@@ -601,6 +624,38 @@ export function VideoStudio() {
     setImageStates((prev) => ({ ...prev, [sceneNumber]: "error" }));
   }, []);
 
+  const handleUpdateCharacterBible = useCallback((nextBible: string) => {
+    setStory((prev) => (prev ? { ...prev, characterBible: nextBible } : prev));
+  }, []);
+
+  const handleApplyCharacterBibleToAll = useCallback(() => {
+    setStory((prev) => {
+      if (!prev) return prev;
+      const cleanBible = prev.characterBible.replace(/\s+/g, " ").trim();
+      return {
+        ...prev,
+        scenes: prev.scenes.map((scene) => {
+          const idx = scene.imagePrompt.indexOf(",");
+          const actionTail =
+            idx !== -1
+              ? scene.imagePrompt.slice(idx + 1).trim()
+              : GHIBLI_STYLE_PROMPT;
+          const updatedPrompt = `${cleanBible}, ${actionTail}`.slice(0, 440);
+          return {
+            ...scene,
+            imagePrompt: updatedPrompt,
+            seed: prev.characterSeed,
+            imageUrl: buildPollinationsImageUrl(
+              updatedPrompt,
+              prev.characterSeed,
+              prev.aspectRatio
+            ),
+          };
+        }),
+      };
+    });
+  }, []);
+
   const handleUpdateNarration = useCallback(
     (sceneNumber: number, narration: string) => {
       updateScene(sceneNumber, (scene) => ({ ...scene, narration }));
@@ -623,16 +678,26 @@ export function VideoStudio() {
       );
       if (!targetScene) return;
 
-      const nextSeed = createRandomSeed();
+      // Always keep characterSeed & characterBible locked for strict character consistency
+      const lockedSeed = story.characterSeed;
+      const cleanBible = story.characterBible.replace(/\s+/g, " ").trim();
+      const lockedPrompt = targetScene.imagePrompt
+        .toLowerCase()
+        .includes(cleanBible.slice(0, 20).toLowerCase())
+        ? targetScene.imagePrompt
+        : `${cleanBible}, ${targetScene.imagePrompt}`.slice(0, 440);
+
       const nextImageUrl = buildPollinationsImageUrl(
-        targetScene.imagePrompt,
-        nextSeed
+        lockedPrompt,
+        lockedSeed,
+        story.aspectRatio
       );
 
       setImageStates((prev) => ({ ...prev, [sceneNumber]: "loading" }));
       updateScene(sceneNumber, (scene) => ({
         ...scene,
-        seed: nextSeed,
+        seed: lockedSeed,
+        imagePrompt: lockedPrompt,
         imageUrl: nextImageUrl,
         resolvedImageUrl: undefined,
         resolvedVideoUrl: undefined,
@@ -640,16 +705,19 @@ export function VideoStudio() {
 
       const signal =
         pipelineAbortRef.current?.signal ?? new AbortController().signal;
-      void resolveSingleScenePipeline(
+      void resolveTwoStepScenePipeline(
         {
           ...targetScene,
-          seed: nextSeed,
+          seed: lockedSeed,
+          imagePrompt: lockedPrompt,
           imageUrl: nextImageUrl,
           resolvedImageUrl: undefined,
           resolvedVideoUrl: undefined,
         },
-        story.style,
+        story.characterBible,
+        lockedSeed,
         story.outputMode,
+        story.aspectRatio,
         selectedVoice,
         showSubtitles,
         signal
@@ -660,7 +728,7 @@ export function VideoStudio() {
       selectedVoice,
       showSubtitles,
       updateScene,
-      resolveSingleScenePipeline,
+      resolveTwoStepScenePipeline,
     ]
   );
 
@@ -691,7 +759,9 @@ export function VideoStudio() {
           ? "png"
           : blob.type.includes("webp")
             ? "webp"
-            : "jpg";
+            : blob.type.includes("svg")
+              ? "svg"
+              : "jpg";
         triggerBlobDownload(blob, `${safeTitle}-scene-${sceneNumber}.${ext}`);
       }
     },
@@ -716,16 +786,14 @@ export function VideoStudio() {
     }
 
     if (!allScenesLoaded) {
-      setErrorMessage(
-        anySceneLoading
-          ? `Rendering scenes (${loadedCount} of ${story.scenes.length} ready). Please wait a moment before downloading.`
-          : "One or more scenes failed to render. Please click Regenerate on that scene before downloading."
+      setValidationAlert(
+        `Rendering scenes (${loadedCount} of ${story.scenes.length} ready). Please wait a moment before downloading.`
       );
       return;
     }
 
     stopPlayback();
-    setErrorMessage(null);
+    setValidationAlert(null);
     const abortController = new AbortController();
     exportAbortRef.current = abortController;
 
@@ -739,6 +807,7 @@ export function VideoStudio() {
       const result = await exportAnimatedVideo({
         title: story.title,
         scenes: story.scenes,
+        aspectRatio: story.aspectRatio,
         showSubtitles,
         isAnimatedMode: story.outputMode === "video",
         signal: abortController.signal,
@@ -752,11 +821,7 @@ export function VideoStudio() {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
       }
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : "Unable to export video. Please verify all scenes have loaded."
-      );
+      setValidationAlert("Unable to finalize video export in this browser.");
     } finally {
       setExportProgress({ active: false, percent: 0, stage: "" });
       exportAbortRef.current = null;
@@ -766,7 +831,6 @@ export function VideoStudio() {
     showSubtitles,
     exportProgress.active,
     allScenesLoaded,
-    anySceneLoading,
     loadedCount,
     stopPlayback,
   ]);
@@ -776,28 +840,28 @@ export function VideoStudio() {
   return (
     <div className="flex min-h-dvh flex-col bg-[#131314] text-[#E3E3E3]">
       <Header
-        activeStyle={story?.style ?? style}
         outputMode={story?.outputMode ?? outputMode}
+        aspectRatio={story?.aspectRatio ?? aspectRatio}
         isStudioView={isStudioMode}
         onResetHome={story ? handleResetToHome : undefined}
       />
 
       <main className="flex flex-1 flex-col">
-        {errorMessage && (
+        {validationAlert && (
           <div className="mx-auto mt-4 w-full max-w-3xl px-4">
             <div
               role="alert"
-              className="flex items-start justify-between gap-3 rounded-2xl border border-red-400/25 bg-red-950/30 px-4 py-3 text-xs text-red-200 sm:text-sm"
+              className="flex items-start justify-between gap-3 rounded-2xl border border-white/15 bg-[#1E1F20] px-4 py-3 text-xs text-[#E3E3E3] sm:text-sm"
             >
               <div className="flex min-w-0 items-start gap-2.5">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
-                <span className="break-words">{errorMessage}</span>
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#4285F4]" />
+                <span className="break-words">{validationAlert}</span>
               </div>
               <button
                 type="button"
-                onClick={() => setErrorMessage(null)}
-                aria-label="Dismiss error"
-                className="shrink-0 rounded-full p-1 text-red-300 transition-colors hover:bg-white/10 hover:text-white"
+                onClick={() => setValidationAlert(null)}
+                aria-label="Dismiss notice"
+                className="shrink-0 rounded-full p-1 text-[#9AA0A6] transition-colors hover:bg-white/10 hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -815,25 +879,27 @@ export function VideoStudio() {
               <PromptBar
                 prompt={prompt}
                 onPromptChange={setPrompt}
-                style={style}
-                onStyleChange={setStyle}
                 outputMode={outputMode}
                 onOutputModeChange={setOutputMode}
+                aspectRatio={aspectRatio}
+                onAspectRatioChange={setAspectRatio}
                 onSubmit={handleGenerate}
                 isGenerating={isGenerating}
-                dropdownDirection="up"
               />
             </div>
           </div>
         )}
 
-        {isGenerating && <StudioSkeleton prompt={prompt} style={style} />}
+        {isGenerating && (
+          <StudioSkeleton prompt={prompt} aspectRatio={aspectRatio} />
+        )}
 
         {isStudioMode && story && (
           <div className="animate-fade-slide-up mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
             <CinemaPlayer
               title={story.title}
               outputMode={story.outputMode}
+              aspectRatio={story.aspectRatio}
               scenes={story.scenes}
               activeSceneIndex={activeSceneIndex}
               onSelectScene={handleSelectScene}
@@ -925,6 +991,11 @@ export function VideoStudio() {
 
             <StoryboardGrid
               outputMode={story.outputMode}
+              aspectRatio={story.aspectRatio}
+              characterBible={story.characterBible}
+              characterSeed={story.characterSeed}
+              onUpdateCharacterBible={handleUpdateCharacterBible}
+              onApplyCharacterBibleToAll={handleApplyCharacterBibleToAll}
               scenes={story.scenes}
               activeSceneIndex={activeSceneIndex}
               imageStates={imageStates}

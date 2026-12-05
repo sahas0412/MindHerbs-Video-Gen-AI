@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+export const maxDuration = 60;
+
 const ALLOWED_ORIGIN = "https://image.pollinations.ai";
 
 export async function GET(request: Request) {

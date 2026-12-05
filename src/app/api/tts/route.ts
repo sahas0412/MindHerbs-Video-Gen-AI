@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { GEMINI_VOICES } from "@/lib/types";
+import {
+  getOrderedKeyPool,
+  isKeyCoolingDown,
+  markKeyCooldown,
+} from "@/lib/keyPool";
 
 export const maxDuration = 60;
 
@@ -14,25 +19,22 @@ const ttsSchema = z.object({
 const TTS_MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"];
 const VALID_VOICE_IDS = new Set(GEMINI_VOICES.map((v) => v.id));
 
-let ttsCooldownUntil = 0;
-
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
-      return NextResponse.json({ status: "unavailable" }, { status: 200 });
-    }
-
-    if (Date.now() < ttsCooldownUntil) {
-      return NextResponse.json({ status: "unavailable" }, { status: 200 });
+    const keys = getOrderedKeyPool("gemini_tts", process.env.GEMINI_API_KEY);
+    if (keys.length === 0) {
+      return NextResponse.json(
+        { status: "fallback", fallbackToBrowserTTS: true },
+        { status: 200 }
+      );
     }
 
     const body = await request.json().catch(() => null);
     const parsed = ttsSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Invalid TTS request." },
-        { status: 400 }
+        { status: "fallback", fallbackToBrowserTTS: true },
+        { status: 200 }
       );
     }
 
@@ -43,73 +45,89 @@ export async function POST(request: Request) {
     const narrationStyle =
       parsed.data.style || "warm, natural, expressive cinematic storyteller";
 
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { apiVersion: "v1beta" },
-    });
+    for (const apiKey of keys) {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { apiVersion: "v1beta" },
+      });
 
-    for (const model of TTS_MODELS) {
-      try {
-        const interaction = await ai.interactions.create(
-          {
-            model,
-            input: [
-              {
-                type: "user_input",
-                content: [
-                  {
-                    type: "text",
-                    text: parsed.data.text,
-                    annotations: [
-                      {
-                        type: "speech_metadata",
-                        style: narrationStyle,
-                      },
-                    ],
-                  },
-                ],
+      for (const model of TTS_MODELS) {
+        const cooldownBucket = `gemini_tts_${model}`;
+        if (isKeyCoolingDown(cooldownBucket, apiKey)) {
+          continue;
+        }
+        try {
+          const interaction = await ai.interactions.create(
+            {
+              model,
+              input: [
+                {
+                  type: "user_input",
+                  content: [
+                    {
+                      type: "text",
+                      text: parsed.data.text,
+                      annotations: [
+                        {
+                          type: "speech_metadata",
+                          style: narrationStyle,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+              response_format: { type: "audio" },
+              generation_config: {
+                speech_config: [{ voice }],
               },
-            ],
-            response_format: { type: "audio" },
-            generation_config: {
-              speech_config: [{ voice }],
+              store: false,
             },
-            store: false,
-          },
-          {
-            timeout_ms: 18_000,
-            retries: { strategy: "none" },
-          }
-        );
+            {
+              timeout_ms: 12_000,
+              retries: { strategy: "none" },
+            }
+          );
 
-        const audio = interaction.output_audio;
-        if (audio?.data) {
-          const mime = audio.mime_type || "audio/wav";
-          return NextResponse.json({
-            status: "ok",
-            modelUsed: model,
-            voice,
-            audioDataUrl: `data:${mime};base64,${audio.data}`,
-          });
+          const audio = interaction.output_audio;
+          if (audio?.data) {
+            const mime = audio.mime_type || "audio/wav";
+            return NextResponse.json({
+              status: "ok",
+              fallbackToBrowserTTS: false,
+              modelUsed: model,
+              voice,
+              audioDataUrl: `data:${mime};base64,${audio.data}`,
+            });
+          }
+        } catch (err: unknown) {
+          const status =
+            typeof err === "object" &&
+            err !== null &&
+            "status" in err &&
+            typeof (err as { status: unknown }).status === "number"
+              ? (err as { status: number }).status
+              : 500;
+          if (status === 429) {
+            markKeyCooldown(cooldownBucket, apiKey, 300_000);
+            continue;
+          }
+          if (status === 401 || status === 403) {
+            markKeyCooldown("gemini_tts", apiKey, 300_000);
+            break;
+          }
         }
-      } catch (err: unknown) {
-        const status =
-          typeof err === "object" &&
-          err !== null &&
-          "status" in err &&
-          typeof (err as { status: unknown }).status === "number"
-            ? (err as { status: number }).status
-            : 500;
-        if (status === 429) {
-          ttsCooldownUntil = Date.now() + 45_000;
-        }
-        console.warn(`[/api/tts] ${model} failed (${status}), trying next...`);
       }
     }
 
-    return NextResponse.json({ status: "unavailable" }, { status: 200 });
-  } catch (err) {
-    console.error("[/api/tts] Error:", err);
-    return NextResponse.json({ status: "unavailable" }, { status: 200 });
+    return NextResponse.json(
+      { status: "fallback", fallbackToBrowserTTS: true },
+      { status: 200 }
+    );
+  } catch {
+    return NextResponse.json(
+      { status: "fallback", fallbackToBrowserTTS: true },
+      { status: 200 }
+    );
   }
 }

@@ -1,4 +1,8 @@
-import type { SceneItem } from "@/lib/types";
+import {
+  getAspectDimensions,
+  type AspectRatio,
+  type SceneItem,
+} from "@/lib/types";
 import {
   decodeAudioBufferFromUrl,
   estimateSceneDurationMs,
@@ -17,6 +21,7 @@ export { estimateSceneDurationMs };
 export interface ExportVideoOptions {
   title: string;
   scenes: SceneItem[];
+  aspectRatio: AspectRatio;
   showSubtitles: boolean;
   isAnimatedMode: boolean;
   onProgress?: (percent: number, stage: string) => void;
@@ -50,6 +55,7 @@ async function loadCloudVideoElement(
 export async function exportAnimatedVideo({
   title,
   scenes,
+  aspectRatio,
   showSubtitles,
   isAnimatedMode,
   onProgress,
@@ -71,8 +77,8 @@ export async function exportAnimatedVideo({
 
     const scene = scenes[i];
     const isGenerativeVideo =
-      scene.videoSource === "gemini-omni" ||
-      scene.videoSource === "pollinations-video";
+      Boolean(scene.resolvedVideoUrl) &&
+      scene.videoSource !== "motion-2.5d";
 
     if (isGenerativeVideo && scene.resolvedVideoUrl) {
       const vid = await loadCloudVideoElement(scene.resolvedVideoUrl);
@@ -123,8 +129,7 @@ export async function exportAnimatedVideo({
     }
   }
 
-  const width = 1280;
-  const height = 720;
+  const { width, height } = getAspectDimensions(aspectRatio);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -281,7 +286,18 @@ export async function exportAnimatedVideo({
         }
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.drawImage(vid, 0, 0, width, height);
+        const vidRatio = (vid.videoWidth || width) / Math.max(1, vid.videoHeight || height);
+        const canvasRatio = width / height;
+        let dw = width;
+        let dh = height;
+        if (vidRatio > canvasRatio) {
+          dh = height;
+          dw = height * vidRatio;
+        } else {
+          dw = width;
+          dh = width / Math.max(0.01, vidRatio);
+        }
+        ctx.drawImage(vid, (width - dw) / 2, (height - dh) / 2, dw, dh);
         ctx.restore();
         return;
       }

@@ -13,21 +13,21 @@ export function HeroEmptyState({ onSelectStarter }: HeroEmptyStateProps) {
     <section className="animate-fade-slide-up mx-auto flex w-full max-w-3xl flex-col items-center justify-center px-4 text-center">
       <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#1E1F20] px-3.5 py-1.5 text-xs font-medium text-[#C4C7C5]">
         <GeminiSparkle className="h-3.5 w-3.5" />
-        <span>4-Scene Storyboard · Motion · Voiceover · Subtitles</span>
+        <span>Studio Ghibli Edition · 16:9 &amp; 9:16 · Voiceover &amp; Subtitles</span>
       </div>
 
       <h1 className="font-display text-3xl font-semibold tracking-tight text-[#E3E3E3] sm:text-5xl sm:leading-[1.12]">
         Create{" "}
         <span className="gemini-gradient-text font-semibold">
-          animated stories
+          Ghibli animations
         </span>{" "}
         in seconds
       </h1>
 
       <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#9AA0A6] sm:text-base">
-        Describe any story below, choose an animation aesthetic, and watch
-        MindHerbs direct cohesive scenes with cinematic motion, narration, and
-        synced subtitles.
+        Describe any story below, pick 16:9 widescreen or 9:16 Reels format, and
+        MindHerbs directs 4 character-consistent Studio Ghibli scenes with
+        animated motion, natural narration, and optional subtitles.
       </p>
 
       <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">

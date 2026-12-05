@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   GEMINI_VOICES,
+  type AspectRatio,
   type OutputMode,
   type SceneItem,
 } from "@/lib/types";
@@ -20,6 +21,7 @@ import { GeminiSparkle } from "@/components/GeminiSparkle";
 interface CinemaPlayerProps {
   title: string;
   outputMode: OutputMode;
+  aspectRatio: AspectRatio;
   scenes: SceneItem[];
   activeSceneIndex: number;
   onSelectScene: (index: number) => void;
@@ -38,6 +40,7 @@ interface CinemaPlayerProps {
 export function CinemaPlayer({
   title,
   outputMode,
+  aspectRatio,
   scenes,
   activeSceneIndex,
   onSelectScene,
@@ -91,7 +94,6 @@ export function CinemaPlayer({
     ? imageStates[activeScene.sceneNumber] ?? "loading"
     : "loading";
 
-  // Sync HTMLVideoElement play/pause in Animation Videos mode
   useEffect(() => {
     Object.entries(videoRefs.current).forEach(([numStr, vid]) => {
       if (!vid) return;
@@ -105,7 +107,7 @@ export function CinemaPlayer({
     });
   }, [activeScene, isPlaying]);
 
-  // Synced natural Gemini WAV voiceover + browser TTS fallback + duration timing
+  // Synced Gemini WAV voiceover + seamless Web Speech API fallback
   useEffect(() => {
     if (!activeScene || !isPlaying || activeImageStatus === "loading") {
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -148,7 +150,6 @@ export function CinemaPlayer({
     let audioEl: HTMLAudioElement | null = null;
 
     if (!isMuted && activeScene.resolvedAudioUrl) {
-      // Prefer studio-quality Gemini 3.8 TTS WAV audio
       audioEl = new Audio(activeScene.resolvedAudioUrl);
       audioEl.onended = () => {
         if (cancelled) return;
@@ -246,6 +247,8 @@ export function CinemaPlayer({
   const currentVoiceMeta =
     GEMINI_VOICES.find((v) => v.id === selectedVoice) ?? GEMINI_VOICES[0];
 
+  const isVertical = aspectRatio === "9:16";
+
   return (
     <div className="mx-auto w-full max-w-4xl">
       {/* Studio Title & Voice / Subtitles Controls Row */}
@@ -258,7 +261,6 @@ export function CinemaPlayer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Subtitles ON/OFF Toggle */}
           <button
             type="button"
             onClick={onToggleSubtitles}
@@ -278,7 +280,6 @@ export function CinemaPlayer({
             <span>Subtitles: {showSubtitles ? "On" : "Off"}</span>
           </button>
 
-          {/* Mute Toggle */}
           <button
             type="button"
             onClick={() => setIsMuted((prev) => !prev)}
@@ -293,7 +294,6 @@ export function CinemaPlayer({
             )}
           </button>
 
-          {/* Natural Gemini Studio Voice Selector */}
           <div ref={voiceDropdownRef} className="relative">
             <button
               type="button"
@@ -314,7 +314,7 @@ export function CinemaPlayer({
             {voiceMenuOpen && (
               <div className="absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-white/10 bg-[#1E1F20] p-1.5 shadow-2xl shadow-black/80">
                 <div className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[#9AA0A6]">
-                  Gemini Natural Voices
+                  Narrator Voice
                 </div>
                 {GEMINI_VOICES.map((voice) => {
                   const active = voice.id === selectedVoice;
@@ -345,8 +345,14 @@ export function CinemaPlayer({
         </div>
       </div>
 
-      {/* 16:9 Cinema Frame */}
-      <div className="group relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-[#1E1F20] shadow-[0_24px_70px_-20px_rgba(0,0,0,0.85)]">
+      {/* Dynamic 16:9 or 9:16 Cinema Frame */}
+      <div
+        className={`group relative overflow-hidden rounded-2xl border border-white/10 bg-[#1E1F20] shadow-[0_24px_70px_-20px_rgba(0,0,0,0.85)] ${
+          isVertical
+            ? "mx-auto aspect-[9/16] max-h-[640px] w-full max-w-[360px]"
+            : "aspect-video w-full"
+        }`}
+      >
         {scenes.map((scene, index) => {
           const isCurrent = index === activeSceneIndex;
           const kbClass = `animate-kb-${index % 4}`;
@@ -392,19 +398,17 @@ export function CinemaPlayer({
           );
         })}
 
-        {/* Shimmer Loader Overlay while Scene Visual / Video Is Rendering */}
         {activeImageStatus === "loading" && (
-          <div className="ai-shimmer absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-[#1E1F20]/95">
+          <div className="ai-shimmer absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-[#1E1F20]/95 px-4 text-center">
             <GeminiSparkle className="h-7 w-7 animate-spin" />
             <p className="text-xs font-medium tracking-wide text-[#C4C7C5]">
               {outputMode === "video"
-                ? `Animating Scene ${activeScene.sceneNumber} of ${scenes.length}...`
-                : `Illustrating Scene ${activeScene.sceneNumber} of ${scenes.length}...`}
+                ? `Animating Ghibli Scene ${activeScene.sceneNumber} of ${scenes.length}...`
+                : `Illustrating Ghibli Scene ${activeScene.sceneNumber} of ${scenes.length}...`}
             </p>
           </div>
         )}
 
-        {/* Retry Overlay if Scene Visual Failed */}
         {activeImageStatus === "error" && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-[#1E1F20]/95 px-4 text-center">
             <p className="text-sm text-[#C4C7C5]">
@@ -449,11 +453,13 @@ export function CinemaPlayer({
 
         {/* Optional Outfit-Styled Synced Subtitles */}
         {showSubtitles && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#131314]/85 via-[#131314]/35 to-transparent px-4 pb-8 pt-14 sm:px-8 sm:pb-9">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#131314]/85 via-[#131314]/35 to-transparent px-4 pb-8 pt-14 sm:px-6 sm:pb-9">
             <div className="mx-auto max-w-2xl text-center">
               <p
                 style={{ fontFamily: "var(--font-outfit), sans-serif" }}
-                className="inline-block rounded-xl border border-white/15 bg-[#131314]/80 px-4 py-2 text-xs font-semibold leading-relaxed tracking-[0.015em] text-[#F8FAFC] shadow-[0_6px_24px_rgba(0,0,0,0.6)] backdrop-blur-md [text-shadow:0_2px_8px_rgba(0,0,0,0.65)] sm:px-5 sm:py-2.5 sm:text-base"
+                className={`inline-block rounded-xl border border-white/15 bg-[#131314]/80 px-4 py-2 font-semibold leading-relaxed tracking-[0.015em] text-[#F8FAFC] shadow-[0_6px_24px_rgba(0,0,0,0.6)] backdrop-blur-md [text-shadow:0_2px_8px_rgba(0,0,0,0.65)] ${
+                  isVertical ? "text-xs sm:text-sm" : "text-xs sm:px-5 sm:py-2.5 sm:text-base"
+                }`}
               >
                 {activeScene.narration}
               </p>

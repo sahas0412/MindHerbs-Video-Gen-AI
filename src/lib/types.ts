@@ -1,15 +1,44 @@
-export const ANIMATION_STYLES = [
-  "3D Pixar / Disney Animation",
-  "Studio Ghibli Anime",
-  "3D Cyberpunk",
-  "2D Modern Illustration",
-] as const;
+export const GHIBLI_STYLE_LABEL = "Studio Ghibli Anime" as const;
 
-export type AnimationStyle = (typeof ANIMATION_STYLES)[number];
+export const GHIBLI_STYLE_PROMPT =
+  "Studio Ghibli anime film frame, Hayao Miyazaki aesthetic, crisp clean cel-shaded line art, vibrant rich colors, expressive anime character design, lush detailed backgrounds, soft cinematic sunlight, high budget Japanese animated movie";
 
 export type OutputMode = "video" | "images";
 
+export type AspectRatio = "16:9" | "9:16";
+
 export type MotionEffect = "sparkles" | "lanterns" | "rain" | "leaves" | "dust";
+
+export const ANIME_HORDE_MODELS = [
+  "Counterfeit",
+  "AnyLoRA",
+  "CamelliaMix 2.5D",
+  "Anything v3",
+  "DreamLikeSamKuvshinov",
+  "Eimis Anime Diffusion",
+];
+
+export function getAspectDimensions(aspectRatio: AspectRatio): {
+  width: number;
+  height: number;
+  hordeWidth: number;
+  hordeHeight: number;
+} {
+  if (aspectRatio === "9:16") {
+    return {
+      width: 720,
+      height: 1280,
+      hordeWidth: 320,
+      hordeHeight: 576,
+    };
+  }
+  return {
+    width: 1280,
+    height: 720,
+    hordeWidth: 576,
+    hordeHeight: 320,
+  };
+}
 
 export interface GeminiVoiceOption {
   id: string;
@@ -25,71 +54,6 @@ export const GEMINI_VOICES: GeminiVoiceOption[] = [
   { id: "Zephyr", label: "Zephyr", description: "Bright & gentle" },
   { id: "Fenrir", label: "Fenrir", description: "Dynamic narrator" },
 ];
-
-export interface StyleOptionMeta {
-  label: AnimationStyle;
-  shortLabel: string;
-  conciseTag: string;
-  hordeModels: string[];
-  badgeColor: string;
-}
-
-export const STYLE_METADATA: Record<AnimationStyle, StyleOptionMeta> = {
-  "3D Pixar / Disney Animation": {
-    label: "3D Pixar / Disney Animation",
-    shortLabel: "3D Pixar",
-    conciseTag: "3D Pixar animated movie still, vibrant cinematic lighting",
-    hordeModels: [
-      "Dreamshaper",
-      "Deliberate",
-      "Deliberate 3.0",
-      "AbsoluteReality",
-      "DucHaiten",
-      "Edge Of Realism",
-    ],
-    badgeColor: "from-[#4285F4] to-[#9B72CB]",
-  },
-  "Studio Ghibli Anime": {
-    label: "Studio Ghibli Anime",
-    shortLabel: "Ghibli Anime",
-    conciseTag: "Studio Ghibli hand-painted anime film still, warm light",
-    hordeModels: [
-      "Counterfeit",
-      "AnyLoRA",
-      "CamelliaMix 2.5D",
-      "Anything v3",
-      "DreamLikeSamKuvshinov",
-      "Eimis Anime Diffusion",
-    ],
-    badgeColor: "from-[#10B981] to-[#4285F4]",
-  },
-  "3D Cyberpunk": {
-    label: "3D Cyberpunk",
-    shortLabel: "3D Cyberpunk",
-    conciseTag: "3D futuristic cyberpunk CGI still, neon rain lighting",
-    hordeModels: [
-      "AbsoluteReality",
-      "Deliberate 3.0",
-      "Deliberate",
-      "Dreamshaper",
-      "Edge Of Realism",
-    ],
-    badgeColor: "from-[#9B72CB] to-[#4285F4]",
-  },
-  "2D Modern Illustration": {
-    label: "2D Modern Illustration",
-    shortLabel: "2D Illustration",
-    conciseTag: "2D modern storybook illustration, rich clean colors",
-    hordeModels: [
-      "DreamLikeSamKuvshinov",
-      "Dreamshaper",
-      "CamelliaMix 2.5D",
-      "AnyLoRA",
-      "Deliberate",
-    ],
-    badgeColor: "from-[#4285F4] to-[#10B981]",
-  },
-};
 
 export interface SceneItem {
   sceneNumber: number;
@@ -108,9 +72,11 @@ export interface SceneItem {
 
 export interface GeneratedStoryResponse {
   title: string;
-  style: AnimationStyle;
+  style: typeof GHIBLI_STYLE_LABEL;
   outputMode: OutputMode;
-  characterProfile: string;
+  aspectRatio: AspectRatio;
+  characterBible: string;
+  characterSeed: number;
   scenes: SceneItem[];
   modelUsed: string;
 }
@@ -118,32 +84,27 @@ export interface GeneratedStoryResponse {
 export interface StarterPrompt {
   label: string;
   prompt: string;
-  style: AnimationStyle;
 }
 
 export const STARTER_PROMPTS: StarterPrompt[] = [
   {
     label: "Moonlit Botanical Spirit",
     prompt:
-      "A tiny glowing botanical spirit wearing a woven leaf cloak tends a secret midnight moon-garden and awakens sleeping starlight flowers.",
-    style: "Studio Ghibli Anime",
+      "A gentle young forest herbalist in an emerald hooded cloak tends glowing silver moon-flowers inside a hidden midnight valley.",
   },
   {
-    label: "Clockwork Fox Explorer",
+    label: "Windmill Courier Girl",
     prompt:
-      "A curious red fox in a brass aviator jacket discovers a floating clockwork library hidden beneath foggy Victorian streets.",
-    style: "3D Pixar / Disney Animation",
+      "A cheerful girl in a red ribbon coat rides a brass bicycle along coastal clifftops delivering handwritten sky-letters at golden hour.",
   },
   {
-    label: "Neon Origami Courier",
+    label: "Train Across Starlit Sea",
     prompt:
-      "A young courier with a glowing emerald visor rides a hover-glider across rainy neon Tokyo rooftops to deliver a living holographic seed.",
-    style: "3D Cyberpunk",
+      "A quiet boy with round glasses and a blue satchel rides a vintage steam train gliding over shallow mirror-like ocean waters.",
   },
   {
-    label: "Europa Emerald Forest",
+    label: "Tea House Guardian Fox",
     prompt:
-      "A lone astronaut botanist plants a single bioluminescent fern inside a crystal dome on icy Europa and watches an emerald forest bloom.",
-    style: "2D Modern Illustration",
+      "A spirited silver fox wearing a woven straw hat brews glowing jasmine tea inside a wooden mountain lantern house during gentle rain.",
   },
 ];

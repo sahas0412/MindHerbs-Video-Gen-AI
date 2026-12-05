@@ -1,4 +1,8 @@
-import type { SceneItem } from "@/lib/types";
+import {
+  getAspectDimensions,
+  type AspectRatio,
+  type SceneItem,
+} from "@/lib/types";
 import {
   createAtmosphericParticles,
   drawAtmosphericEffect,
@@ -9,6 +13,7 @@ import {
 export interface ClipRenderOptions {
   scene: SceneItem;
   imageUrl: string;
+  aspectRatio: AspectRatio;
   audioDataUrl?: string;
   showSubtitles: boolean;
   signal?: AbortSignal;
@@ -84,14 +89,14 @@ export async function decodeAudioBufferFromUrl(
 export async function renderAnimatedSceneClip({
   scene,
   imageUrl,
+  aspectRatio,
   audioDataUrl,
   showSubtitles,
   signal,
 }: ClipRenderOptions): Promise<ClipRenderResult> {
   const img = await loadImageElement(imageUrl);
 
-  const width = 1280;
-  const height = 720;
+  const { width, height } = getAspectDimensions(aspectRatio);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
