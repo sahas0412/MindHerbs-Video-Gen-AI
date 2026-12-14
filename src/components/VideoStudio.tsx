@@ -36,6 +36,7 @@ import { StudioSkeleton } from "@/components/StudioSkeleton";
 import { CinemaPlayer } from "@/components/CinemaPlayer";
 import { StoryboardGrid } from "@/components/StoryboardGrid";
 import { Footer } from "@/components/Footer";
+import { CosmicBackground } from "@/components/CosmicBackground";
 
 type ImageLoadState = "loading" | "loaded" | "error";
 
@@ -982,7 +983,9 @@ export function VideoStudio() {
   const isStudioMode = Boolean(story) && !isGenerating;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#131314] text-[#E3E3E3]">
+    <div className="relative flex min-h-dvh w-full max-w-full flex-col overflow-x-clip text-[#E3E3E3]">
+      <CosmicBackground />
+
       <Header
         outputMode={story?.outputMode ?? outputMode}
         aspectRatio={story?.aspectRatio ?? aspectRatio}
@@ -990,7 +993,7 @@ export function VideoStudio() {
         onResetHome={story ? handleResetToHome : undefined}
       />
 
-      <main className="flex flex-1 flex-col">
+      <main className="relative z-10 flex w-full min-w-0 flex-1 flex-col">
         {validationAlert && (
           <div className="mx-auto mt-4 w-full max-w-3xl px-4">
             <div
@@ -1014,12 +1017,8 @@ export function VideoStudio() {
         )}
 
         {!story && !isGenerating && (
-          <div className="flex flex-1 flex-col items-center justify-between py-8 sm:py-12">
-            <div className="flex w-full flex-1 items-center justify-center py-6">
-              <HeroEmptyState onSelectStarter={handleSelectStarter} />
-            </div>
-
-            <div className="sticky bottom-4 z-20 w-full px-4 pt-4">
+          <div className="flex w-full min-w-0 flex-1 flex-col items-center justify-center px-3 py-5 sm:px-6 sm:py-10">
+            <HeroEmptyState onSelectStarter={handleSelectStarter}>
               <PromptBar
                 prompt={prompt}
                 onPromptChange={setPrompt}
@@ -1030,7 +1029,7 @@ export function VideoStudio() {
                 onSubmit={handleGenerate}
                 isGenerating={isGenerating}
               />
-            </div>
+            </HeroEmptyState>
           </div>
         )}
 

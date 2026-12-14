@@ -14,7 +14,7 @@ export function StudioSkeleton({ prompt, aspectRatio }: StudioSkeletonProps) {
   return (
     <div className="animate-fade-slide-up mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
       {/* Prompt & Ghibli Edition Pill Header */}
-      <div className="mx-auto mb-6 flex max-w-4xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#1E1F20] px-4 py-3">
+      <div className="mx-auto mb-6 flex max-w-4xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#14151e]/80 px-4 py-3 backdrop-blur-xl">
         <div className="flex min-w-0 items-center gap-2.5">
           <GeminiSparkle className="h-4 w-4 shrink-0" animate />
           <p className="truncate text-sm text-[#E3E3E3]">{prompt}</p>
@@ -51,7 +51,7 @@ export function StudioSkeleton({ prompt, aspectRatio }: StudioSkeletonProps) {
       </div>
 
       {/* Single Focused Prompt Inspector Skeleton */}
-      <div className="mx-auto mt-8 max-w-4xl overflow-hidden rounded-2xl border border-white/10 bg-[#1E1F20] p-4">
+      <div className="mx-auto mt-8 max-w-4xl overflow-hidden rounded-2xl border border-white/15 bg-[#14151e]/80 p-4 backdrop-blur-xl">
         <div className="flex flex-col gap-4 sm:flex-row">
           <div
             className={`ai-shimmer shrink-0 rounded-xl border border-white/5 ${

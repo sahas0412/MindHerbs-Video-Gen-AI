@@ -62,7 +62,7 @@ export function StoryboardGrid({
       className="mx-auto mt-8 w-full max-w-4xl"
     >
       {/* Compact Editable Visual Subject Lock Pill */}
-      <div className="mb-5 rounded-2xl border border-white/10 bg-[#1E1F20] p-3.5 sm:px-4">
+      <div className="mb-5 rounded-2xl border border-white/15 bg-[#14151e]/80 p-3.5 backdrop-blur-xl sm:px-4">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex shrink-0 items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/30 bg-[#131314] px-2.5 py-1 text-[11px] font-medium text-[#10B981]">
@@ -135,7 +135,7 @@ export function StoryboardGrid({
           return (
             <article
               key={scene.sceneNumber}
-              className={`group flex flex-col overflow-hidden rounded-2xl border bg-[#1E1F20] transition-all duration-200 ${
+              className={`group flex flex-col overflow-hidden rounded-2xl border bg-[#14151e]/80 backdrop-blur-xl transition-all duration-200 ${
                 isSingleMode ? "sm:flex-row" : ""
               } ${
                 isActive

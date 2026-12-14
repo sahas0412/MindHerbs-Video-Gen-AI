@@ -54,15 +54,15 @@ export function PromptBar({
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className="mx-auto w-full min-w-0 max-w-3xl">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (canSubmit) onSubmit();
         }}
-        className="gemini-focus-glow relative rounded-3xl border border-white/10 bg-[#1E1F20] px-4 pt-3.5 pb-3 shadow-[0_18px_50px_-15px_rgba(0,0,0,0.75)] transition-all duration-300 focus-within:border-[#9B72CB]/45 sm:px-5"
+        className="gemini-focus-glow relative w-full min-w-0 rounded-3xl border border-white/15 bg-[#12131c]/78 px-3.5 pt-3.5 pb-3 shadow-[0_24px_70px_-15px_rgba(0,0,0,0.88)] backdrop-blur-2xl transition-all duration-300 focus-within:border-[#9B72CB]/55 sm:px-5"
       >
-        <div className="flex items-start gap-3">
+        <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
           <span className="mt-1 hidden shrink-0 sm:inline-flex">
             <GeminiSparkle className="h-4 w-4" animate={isGenerating} />
           </span>
@@ -75,32 +75,34 @@ export function PromptBar({
             disabled={isGenerating}
             placeholder="Describe the Studio Ghibli animated video or photo you want to create..."
             aria-label="Story prompt"
-            className="max-h-[148px] min-h-[30px] w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#E3E3E3] placeholder-[#9AA0A6] focus:outline-none disabled:opacity-60"
+            className="max-h-[148px] min-h-[30px] w-full min-w-0 resize-none bg-transparent text-sm leading-relaxed text-[#E3E3E3] placeholder-[#9AA0A6] focus:outline-none disabled:opacity-60 sm:text-[15px]"
           />
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex w-full min-w-0 flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
             {/* Sleek Locked Studio Ghibli Edition Badge */}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/30 bg-[#131314]/85 px-3 py-1.5 text-xs font-medium text-[#E3E3E3]">
-              <GeminiSparkle className="h-3.5 w-3.5 shrink-0" />
-              <span>Studio Ghibli Edition</span>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#10B981]/35 bg-[#0b0c13]/75 px-2.5 py-1 text-[11px] font-medium text-[#E3E3E3] sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs">
+              <GeminiSparkle className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+              <span>
+                Studio Ghibli<span className="hidden sm:inline"> Edition</span>
+              </span>
             </span>
 
-            {/* Output Mode Toggle: Animation Videos vs Story Images */}
+            {/* Output Mode Toggle: Animated Video vs Ghibli Photo */}
             <div
               role="group"
               aria-label="Output format"
-              className="inline-flex items-center rounded-full border border-white/10 bg-[#131314]/85 p-0.5"
+              className="inline-flex items-center rounded-full border border-white/12 bg-[#0b0c13]/75 p-0.5"
             >
               <button
                 type="button"
                 disabled={isGenerating}
                 onClick={() => onOutputModeChange("video")}
                 aria-pressed={outputMode === "video"}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium transition-all sm:px-2.5 sm:text-xs ${
                   outputMode === "video"
-                    ? "bg-[#282A2C] text-white shadow-sm"
+                    ? "bg-[#282A2C]/90 text-white shadow-sm"
                     : "text-[#9AA0A6] hover:text-[#E3E3E3]"
                 }`}
               >
@@ -112,9 +114,9 @@ export function PromptBar({
                 disabled={isGenerating}
                 onClick={() => onOutputModeChange("images")}
                 aria-pressed={outputMode === "images"}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium transition-all sm:px-2.5 sm:text-xs ${
                   outputMode === "images"
-                    ? "bg-[#282A2C] text-white shadow-sm"
+                    ? "bg-[#282A2C]/90 text-white shadow-sm"
                     : "text-[#9AA0A6] hover:text-[#E3E3E3]"
                 }`}
               >
@@ -123,20 +125,20 @@ export function PromptBar({
               </button>
             </div>
 
-            {/* Aspect Ratio Toggle: 16:9 Landscape vs 9:16 Vertical Shorts */}
+            {/* Aspect Ratio Toggle: 16:9 Landscape vs 9:16 Vertical Reels */}
             <div
               role="group"
               aria-label="Aspect ratio"
-              className="inline-flex items-center rounded-full border border-white/10 bg-[#131314]/85 p-0.5"
+              className="inline-flex items-center rounded-full border border-white/12 bg-[#0b0c13]/75 p-0.5"
             >
               <button
                 type="button"
                 disabled={isGenerating}
                 onClick={() => onAspectRatioChange("16:9")}
                 aria-pressed={aspectRatio === "16:9"}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-all sm:px-2.5 sm:text-xs ${
                   aspectRatio === "16:9"
-                    ? "bg-[#282A2C] text-white shadow-sm"
+                    ? "bg-[#282A2C]/90 text-white shadow-sm"
                     : "text-[#9AA0A6] hover:text-[#E3E3E3]"
                 }`}
               >
@@ -148,9 +150,9 @@ export function PromptBar({
                 disabled={isGenerating}
                 onClick={() => onAspectRatioChange("9:16")}
                 aria-pressed={aspectRatio === "9:16"}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all ${
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-all sm:px-2.5 sm:text-xs ${
                   aspectRatio === "9:16"
-                    ? "bg-[#282A2C] text-white shadow-sm"
+                    ? "bg-[#282A2C]/90 text-white shadow-sm"
                     : "text-[#9AA0A6] hover:text-[#E3E3E3]"
                 }`}
               >

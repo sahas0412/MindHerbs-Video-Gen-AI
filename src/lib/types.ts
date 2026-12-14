@@ -1,4 +1,4 @@
-export const APP_VERSION = "v3.0.0" as const;
+export const APP_VERSION = "v3.1.0" as const;
 
 export const GHIBLI_STYLE_LABEL = "Studio Ghibli Anime" as const;
 

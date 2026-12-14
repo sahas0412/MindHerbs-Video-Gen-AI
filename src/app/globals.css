@@ -19,6 +19,8 @@ html,
 body {
   background-color: #131314;
   color: #e3e3e3;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* Signature Gemini gradient text and shimmer utilities */

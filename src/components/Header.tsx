@@ -22,7 +22,7 @@ export function Header({
   onResetHome,
 }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 w-full border-b border-white/[0.06] bg-[#131314]/85 backdrop-blur-md">
+    <header className="sticky top-0 z-30 w-full border-b border-white/[0.08] bg-[#0b0c13]/55 backdrop-blur-xl">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
         <button
           type="button"
