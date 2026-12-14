@@ -65,7 +65,7 @@ function buildEnforcedGhibliPrompt(
     assembled = `${assembled}, ${GHIBLI_STYLE_PROMPT}`;
   }
 
-  return assembled.slice(0, 480);
+  return assembled.slice(0, 560);
 }
 
 function isAllowedProxyUrl(urlString: string): boolean {
@@ -169,139 +169,291 @@ async function tryCloudflareWorkersAi(
   return { ok: false };
 }
 
-async function tryHuggingFaceFluxPool(
+async function tryFalImagePool(
   prompt: string,
   seed: number,
   aspectRatio: AspectRatio
-): Promise<{ ok: true; dataUrl: string } | { ok: false }> {
-  const { width, height } = getAspectDimensions(aspectRatio);
-  const tokens = getOrderedKeyPool("hf", process.env.HF_TOKEN);
-  const tokenCandidates: Array<string | null> =
-    tokens.length > 0 ? tokens : [null];
+): Promise<{ ok: true; dataUrl: string; provider: string } | { ok: false }> {
+  const keys = getOrderedKeyPool("fal", process.env.FAL_KEY);
+  if (keys.length === 0) return { ok: false };
+  const imageSize = aspectRatio === "9:16" ? "portrait_16_9" : "landscape_16_9";
 
-  for (const token of tokenCandidates) {
-    // 1. Try Hugging Face Inference Provider (fal-ai FLUX schnell) when token is present and not 402/429 cooled
-    if (token && !isKeyCoolingDown("hf_router_flux", token)) {
-      try {
-        const routerRes = await fetchWithTimeout(
-          "https://router.huggingface.co/fal-ai/fal-ai/flux/schnell",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              prompt,
-              image_size: { width, height },
-              num_inference_steps: 4,
-              seed,
-            }),
+  for (const key of keys) {
+    try {
+      const res = await fetchWithTimeout(
+        "https://fal.run/fal-ai/flux/schnell",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Key ${key}`,
+            "Content-Type": "application/json",
           },
-          20_000
-        );
+          body: JSON.stringify({
+            prompt,
+            image_size: imageSize,
+            num_inference_steps: 4,
+            seed,
+          }),
+        },
+        20_000
+      );
 
-        const ct = routerRes.headers.get("content-type") ?? "";
-        if (routerRes.ok && ct.startsWith("image/")) {
-          const buf = await routerRes.arrayBuffer();
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 402 || res.status === 429) {
+          markKeyCooldown("fal", key, 300_000);
+        }
+        continue;
+      }
+
+      const data = (await res.json()) as {
+        images?: Array<{ url?: string; content_type?: string }>;
+      };
+      const imgUrl = data.images?.[0]?.url;
+      if (!imgUrl) continue;
+
+      const imgRes = await fetchWithTimeout(imgUrl, {}, 12_000);
+      if (!imgRes.ok) continue;
+      const buf = await imgRes.arrayBuffer();
+      const ct =
+        imgRes.headers.get("content-type") ??
+        data.images?.[0]?.content_type ??
+        "image/jpeg";
+      if (buf.byteLength > 2000) {
+        return {
+          ok: true,
+          provider: "fal-flux-schnell",
+          dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
+        };
+      }
+    } catch {
+      markKeyCooldown("fal", key, 60_000);
+    }
+  }
+
+  return { ok: false };
+}
+
+async function trySiliconFlowImagePool(
+  prompt: string,
+  seed: number,
+  aspectRatio: AspectRatio
+): Promise<{ ok: true; dataUrl: string; provider: string } | { ok: false }> {
+  const keys = getOrderedKeyPool("siliconflow", process.env.SILICONFLOW_API_KEY);
+  if (keys.length === 0) return { ok: false };
+  const imageSize = aspectRatio === "9:16" ? "720x1280" : "1280x720";
+
+  for (const key of keys) {
+    try {
+      const res = await fetchWithTimeout(
+        "https://api.siliconflow.com/v1/images/generations",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "black-forest-labs/FLUX.1-schnell",
+            prompt,
+            image_size: imageSize,
+            num_inference_steps: 4,
+            seed,
+          }),
+        },
+        20_000
+      );
+
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 402 || res.status === 429) {
+          markKeyCooldown("siliconflow", key, 300_000);
+        }
+        continue;
+      }
+
+      const data = (await res.json()) as {
+        images?: Array<{ url?: string }>;
+        data?: Array<{ url?: string; b64_json?: string }>;
+      };
+      const b64 = data.data?.[0]?.b64_json;
+      if (b64) {
+        return {
+          ok: true,
+          provider: "siliconflow-flux",
+          dataUrl: `data:image/png;base64,${b64}`,
+        };
+      }
+      const imgUrl = data.images?.[0]?.url ?? data.data?.[0]?.url;
+      if (imgUrl) {
+        const imgRes = await fetchWithTimeout(imgUrl, {}, 12_000);
+        if (imgRes.ok) {
+          const buf = await imgRes.arrayBuffer();
+          const ct = imgRes.headers.get("content-type") ?? "image/jpeg";
           if (buf.byteLength > 2000) {
             return {
               ok: true,
+              provider: "siliconflow-flux",
               dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
             };
           }
-        } else if (routerRes.ok && ct.includes("application/json")) {
-          const j = (await routerRes.json()) as {
-            images?: Array<{ url?: string }>;
-          };
-          const url = j.images?.[0]?.url;
-          if (url) {
-            const imgRes = await fetchWithTimeout(url, {}, 12_000);
-            if (imgRes.ok) {
-              const buf = await imgRes.arrayBuffer();
-              const imgCt = imgRes.headers.get("content-type") ?? "image/jpeg";
-              return {
-                ok: true,
-                dataUrl: `data:${imgCt};base64,${Buffer.from(buf).toString("base64")}`,
-              };
-            }
-          }
-        } else if (routerRes.status === 402 || routerRes.status === 429) {
-          markKeyCooldown("hf_router_flux", token, 600_000);
-        } else if (routerRes.status === 401 || routerRes.status === 403) {
-          markKeyCooldown("hf", token, 600_000);
         }
-      } catch {
-        // try HF Space fallback
       }
+    } catch {
+      markKeyCooldown("siliconflow", key, 60_000);
+    }
+  }
+
+  return { ok: false };
+}
+
+async function runGradioImageSpace(
+  spaceName: string,
+  baseUrl: string,
+  endpoint: string,
+  data: unknown[],
+  token: string | null,
+  timeoutMs = 26_000
+): Promise<
+  | { ok: true; dataUrl: string; provider: string }
+  | { ok: false; quotaExceeded?: boolean }
+> {
+  if (isEndpointCoolingDown(`hf_img:${spaceName}`)) {
+    return { ok: false };
+  }
+
+  try {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const submitRes = await fetchWithTimeout(
+      `${baseUrl}/gradio_api/call/${endpoint}`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ data }),
+      },
+      9_000
+    );
+
+    if (!submitRes.ok) {
+      markEndpointCooldown(`hf_img:${spaceName}`, 90_000);
+      return { ok: false };
     }
 
-    // 2. Try public FLUX.1-schnell Gradio Space (skip immediately when recently quota-limited)
-    if (!isEndpointCoolingDown("hf_space_flux")) {
-      try {
-        const headers: Record<string, string> = {
-          "Content-Type": "application/json",
-        };
-        if (token) headers.Authorization = `Bearer ${token}`;
+    const { event_id } = (await submitRes.json()) as { event_id?: string };
+    if (!event_id) return { ok: false };
 
-        const submitRes = await fetchWithTimeout(
-          "https://black-forest-labs-flux-1-schnell.hf.space/gradio_api/call/infer",
-          {
-            method: "POST",
-            headers,
-            body: JSON.stringify({
-              data: [prompt, seed, false, width, height, 4],
-            }),
-          },
-          8_000
-        );
+    const sseRes = await fetchWithTimeout(
+      `${baseUrl}/gradio_api/call/${endpoint}/${event_id}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+      timeoutMs
+    );
+    if (!sseRes.ok) return { ok: false };
 
-        if (submitRes.ok) {
-          const { event_id } = (await submitRes.json()) as {
-            event_id?: string;
-          };
-          if (event_id) {
-            const sseRes = await fetchWithTimeout(
-              `https://black-forest-labs-flux-1-schnell.hf.space/gradio_api/call/infer/${event_id}`,
-              { headers: token ? { Authorization: `Bearer ${token}` } : {} },
-              14_000
-            );
-            if (sseRes.ok) {
-              const sseText = await sseRes.text();
-              if (!/ZeroGPU quota exceeded|event:\s*error/i.test(sseText)) {
-                const match = sseText.match(
-                  /https:\/\/[^\s"\\]+\.(?:webp|png|jpg|jpeg)/i
-                );
-                if (match) {
-                  const imgRes = await fetchWithTimeout(
-                    match[0],
-                    {
-                      headers: token ? { Authorization: `Bearer ${token}` } : {},
-                    },
-                    12_000
-                  );
-                  if (imgRes.ok) {
-                    const buf = await imgRes.arrayBuffer();
-                    const imgCt =
-                      imgRes.headers.get("content-type") ?? "image/webp";
-                    if (buf.byteLength > 2000) {
-                      return {
-                        ok: true,
-                        dataUrl: `data:${imgCt};base64,${Buffer.from(buf).toString("base64")}`,
-                      };
-                    }
-                  }
-                }
-              } else {
-                markEndpointCooldown("hf_space_flux", 180_000);
-              }
-            }
-          }
-        } else {
-          markEndpointCooldown("hf_space_flux", 120_000);
-        }
-      } catch {
-        markEndpointCooldown("hf_space_flux", 90_000);
+    const sseText = await sseRes.text();
+    if (/ZeroGPU quota exceeded/i.test(sseText)) {
+      return { ok: false, quotaExceeded: true };
+    }
+    if (/event:\s*error/i.test(sseText)) {
+      markEndpointCooldown(`hf_img:${spaceName}`, 90_000);
+      return { ok: false };
+    }
+
+    const match = sseText.match(
+      /https:\/\/[^\s"\\]+\.(?:png|webp|jpg|jpeg)/i
+    );
+    if (!match) return { ok: false };
+
+    const imgRes = await fetchWithTimeout(
+      match[0],
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+      12_000
+    );
+    if (!imgRes.ok) return { ok: false };
+
+    const buf = await imgRes.arrayBuffer();
+    const imgCt = imgRes.headers.get("content-type") ?? "image/png";
+    if (buf.byteLength > 4000) {
+      return {
+        ok: true,
+        provider: spaceName,
+        dataUrl: `data:${imgCt};base64,${Buffer.from(buf).toString("base64")}`,
+      };
+    }
+  } catch {
+    // try next Space cleanly
+  }
+
+  return { ok: false };
+}
+
+async function tryHuggingFaceHqImagePool(
+  prompt: string,
+  seed: number,
+  aspectRatio: AspectRatio
+): Promise<{ ok: true; dataUrl: string; provider: string } | { ok: false }> {
+  const { width, height } = getAspectDimensions(aspectRatio);
+  const tokens = getOrderedKeyPool("hf", process.env.HF_TOKEN);
+  const fluxW = aspectRatio === "9:16" ? 576 : 1024;
+  const fluxH = aspectRatio === "9:16" ? 1024 : 576;
+  const tongyiRes =
+    aspectRatio === "9:16" ? "720x1280 ( 9:16 )" : "1280x720 ( 16:9 )";
+
+  for (const token of tokens) {
+    if (isKeyCoolingDown("hf_zerogpu_img", token)) continue;
+
+    // 1. Z-Image-Turbo mirrors (~6.6s-12s, crisp 1.3MB PNG with exact prompt adherence)
+    const spaceSpecs: Array<{
+      name: string;
+      url: string;
+      ep: string;
+      payload: unknown[];
+      timeout: number;
+    }> = [
+      {
+        name: "hf-z-image-turbo",
+        url: "https://mrfakename-z-image-turbo.hf.space",
+        ep: "generate_image",
+        payload: [prompt, height, width, 9, seed, false],
+        timeout: 22_000,
+      },
+      {
+        name: "hf-z-image-turbo-alt",
+        url: "https://laruss5-z-image-turbo.hf.space",
+        ep: "generate_image",
+        payload: [prompt, height, width, 9, seed, false],
+        timeout: 22_000,
+      },
+      {
+        name: "hf-tongyi-z-image",
+        url: "https://tongyi-mai-z-image-turbo.hf.space",
+        ep: "generate",
+        payload: [prompt, tongyiRes, seed, 8, 3, false, []],
+        timeout: 24_000,
+      },
+      {
+        name: "hf-flux-1-dev",
+        url: "https://black-forest-labs-flux-1-dev.hf.space",
+        ep: "infer",
+        payload: [prompt, seed, false, fluxW, fluxH, 3.5, 22],
+        timeout: 28_000,
+      },
+    ];
+
+    for (const spec of spaceSpecs) {
+      const res = await runGradioImageSpace(
+        spec.name,
+        spec.url,
+        spec.ep,
+        spec.payload,
+        token,
+        spec.timeout
+      );
+      if (res.ok) return res;
+      if (res.quotaExceeded) {
+        markKeyCooldown("hf_zerogpu_img", token, 900_000);
+        break;
       }
     }
   }
@@ -322,34 +474,37 @@ async function tryPollinationsPool(
   );
 
   for (const key of keys) {
-    try {
-      const genUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(
-        prompt
-      )}?width=${width}&height=${height}&model=flux&nologo=true&seed=${seed}`;
-      const res = await fetchWithTimeout(
-        genUrl,
-        {
-          headers: {
-            Authorization: `Bearer ${key}`,
-            Accept: "image/*,*/*;q=0.8",
+    for (const modelName of ["zimage", "flux"]) {
+      try {
+        const genUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(
+          prompt
+        )}?width=${width}&height=${height}&model=${modelName}&nologo=true&seed=${seed}`;
+        const res = await fetchWithTimeout(
+          genUrl,
+          {
+            headers: {
+              Authorization: `Bearer ${key}`,
+              Accept: "image/*,*/*;q=0.8",
+            },
           },
-        },
-        22_000
-      );
-      const ct = res.headers.get("content-type") ?? "";
-      if (res.ok && ct.startsWith("image/")) {
-        const buf = await res.arrayBuffer();
-        if (buf.byteLength > 2000) {
-          return {
-            ok: true,
-            dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
-          };
+          22_000
+        );
+        const ct = res.headers.get("content-type") ?? "";
+        if (res.ok && ct.startsWith("image/")) {
+          const buf = await res.arrayBuffer();
+          if (buf.byteLength > 2000) {
+            return {
+              ok: true,
+              dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
+            };
+          }
+        } else if (res.status === 402 || res.status === 429) {
+          markKeyCooldown("pollinations", key, 180_000);
+          break;
         }
-      } else if (res.status === 402 || res.status === 429) {
-        markKeyCooldown("pollinations", key, 120_000);
+      } catch {
+        markKeyCooldown("pollinations", key, 45_000);
       }
-    } catch {
-      markKeyCooldown("pollinations", key, 45_000);
     }
   }
 
@@ -563,17 +718,41 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Hugging Face Inference (FLUX.1-schnell)
-    const hf = await tryHuggingFaceFluxPool(enforcedPrompt, seed, aspectRatio);
+    // 2. Fal.ai (FLUX.1-schnell, optional free credits key)
+    const fal = await tryFalImagePool(enforcedPrompt, seed, aspectRatio);
+    if (fal.ok) {
+      return NextResponse.json({
+        status: "done",
+        provider: fal.provider,
+        dataUrl: fal.dataUrl,
+      });
+    }
+
+    // 3. SiliconFlow (FLUX.1-schnell, optional cardless free credits key)
+    const sf = await trySiliconFlowImagePool(enforcedPrompt, seed, aspectRatio);
+    if (sf.ok) {
+      return NextResponse.json({
+        status: "done",
+        provider: sf.provider,
+        dataUrl: sf.dataUrl,
+      });
+    }
+
+    // 4. Hugging Face HQ Spaces (Z-Image-Turbo / FLUX.1-dev)
+    const hf = await tryHuggingFaceHqImagePool(
+      enforcedPrompt,
+      seed,
+      aspectRatio
+    );
     if (hf.ok) {
       return NextResponse.json({
         status: "done",
-        provider: "hf-flux",
+        provider: hf.provider,
         dataUrl: hf.dataUrl,
       });
     }
 
-    // 3. Pollinations AI (model=flux)
+    // 5. Pollinations AI (keyed zimage/flux first, anonymous fallback)
     const pol = await tryPollinationsPool(
       enforcedPrompt,
       seed,
@@ -583,12 +762,12 @@ export async function POST(request: Request) {
     if (pol.ok) {
       return NextResponse.json({
         status: "done",
-        provider: "pollinations-flux",
+        provider: "pollinations-zimage",
         dataUrl: pol.dataUrl,
       });
     }
 
-    // 4. AI Horde (strictly anime-tuned Counterfeit / AnyLoRA checkpoints)
+    // 6. AI Horde (strictly anime-tuned checkpoints)
     const jobId = await submitAnimeHordeJob(enforcedPrompt, seed, aspectRatio);
     if (jobId) {
       return NextResponse.json({
@@ -601,7 +780,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // 5. Guaranteed valid Ghibli frame safety net (zero error ever!)
+    // 7. Guaranteed valid Ghibli frame safety net (zero error ever!)
     return NextResponse.json({
       status: "done",
       provider: "ghibli-fallback",

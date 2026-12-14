@@ -73,7 +73,7 @@ export function PromptBar({
             onChange={(e) => onPromptChange(e.target.value)}
             onKeyDown={handleTextareaKeyDown}
             disabled={isGenerating}
-            placeholder="Describe your Studio Ghibli animated story..."
+            placeholder="Describe the Studio Ghibli animated video or photo you want to create..."
             aria-label="Story prompt"
             className="max-h-[148px] min-h-[30px] w-full resize-none bg-transparent text-[15px] leading-relaxed text-[#E3E3E3] placeholder-[#9AA0A6] focus:outline-none disabled:opacity-60"
           />
@@ -105,7 +105,7 @@ export function PromptBar({
                 }`}
               >
                 <Film className="h-3.5 w-3.5 text-[#4285F4]" />
-                <span>Animation Videos</span>
+                <span>Animated Video</span>
               </button>
               <button
                 type="button"
@@ -119,7 +119,7 @@ export function PromptBar({
                 }`}
               >
                 <ImageIcon className="h-3.5 w-3.5 text-[#10B981]" />
-                <span>Story Images</span>
+                <span>Ghibli Photo</span>
               </button>
             </div>
 

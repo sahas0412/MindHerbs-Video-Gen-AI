@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   X,
 } from "lucide-react";
 import {
@@ -19,7 +20,10 @@ import {
   type SceneItem,
   type StarterPrompt,
 } from "@/lib/types";
-import { buildPollinationsImageUrl } from "@/lib/pollinations";
+import {
+  buildPollinationsImageUrl,
+  createRandomSeed,
+} from "@/lib/pollinations";
 import { renderAnimatedSceneClip } from "@/lib/clipAnimator";
 import {
   exportAnimatedVideo,
@@ -81,21 +85,39 @@ async function fetchNaturalVoiceover(
   }
 }
 
-async function tryCloudKeyframeToVideo(
-  keyframeDataUrl: string,
+async function resolveStreamedVideoUrl(
+  videoUrl: string,
+  signal: AbortSignal,
+  createdBlobUrls: Set<string>
+): Promise<string> {
+  if (videoUrl.startsWith("data:")) return videoUrl;
+  const res = await fetch(videoUrl, { signal });
+  if (!res.ok) throw new Error("Video fetch failed");
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  createdBlobUrls.add(objUrl);
+  return objUrl;
+}
+
+async function tryCloudGenerativeVideo(
   prompt: string,
   seed: number,
   aspectRatio: AspectRatio,
-  signal: AbortSignal
+  signal: AbortSignal,
+  createdBlobUrls: Set<string>,
+  keyframeDataUrl?: string
 ): Promise<{ videoUrl?: string; provider?: string }> {
   try {
     const res = await fetch("/api/scene-video", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        keyframeDataUrl: keyframeDataUrl.startsWith("data:image/")
-          ? keyframeDataUrl
-          : undefined,
+        keyframeDataUrl:
+          keyframeDataUrl &&
+          keyframeDataUrl.startsWith("data:image/") &&
+          !keyframeDataUrl.startsWith("data:image/svg")
+            ? keyframeDataUrl
+            : undefined,
         prompt,
         seed,
         aspectRatio,
@@ -103,17 +125,70 @@ async function tryCloudKeyframeToVideo(
       signal,
     });
     if (!res.ok) return {};
-    const data = (await res.json()) as {
+
+    let data = (await res.json()) as {
       status?: string;
       provider?: string;
       videoDataUrl?: string;
+      videoUrl?: string;
+      hfJob?: unknown;
+      siliconRequestId?: string;
       interactionId?: string;
     };
 
-    if (data.status === "done" && data.videoDataUrl) {
-      return { videoUrl: data.videoDataUrl, provider: data.provider };
+    if (data.status === "done" && (data.videoDataUrl || data.videoUrl)) {
+      const resolved = await resolveStreamedVideoUrl(
+        data.videoDataUrl ?? data.videoUrl!,
+        signal,
+        createdBlobUrls
+      );
+      return { videoUrl: resolved, provider: data.provider };
     }
 
+    // Hugging Face real video Spaces (LTX-2-TURBO / LTX-2-3 / LTX-Video-Distilled) SSE wait/failover loop
+    for (let hop = 0; hop < 4 && data.status === "pending" && data.hfJob; hop++) {
+      if (signal.aborted) return {};
+      const qs = new URLSearchParams({ hfJob: JSON.stringify(data.hfJob) });
+      const pollRes = await fetch(`/api/scene-video?${qs.toString()}`, {
+        signal,
+      });
+      if (!pollRes.ok) return {};
+      data = (await pollRes.json()) as typeof data;
+      if (data.status === "done" && (data.videoDataUrl || data.videoUrl)) {
+        const resolved = await resolveStreamedVideoUrl(
+          data.videoDataUrl ?? data.videoUrl!,
+          signal,
+          createdBlobUrls
+        );
+        return { videoUrl: resolved, provider: data.provider };
+      }
+      if (data.status === "fallback_motion") return {};
+    }
+
+    // SiliconFlow async Wan2.1 polling
+    if (data.status === "pending" && data.siliconRequestId) {
+      for (let i = 0; i < 24; i++) {
+        if (signal.aborted) return {};
+        await new Promise((r) => setTimeout(r, 3000));
+        const pollRes = await fetch(
+          `/api/scene-video?siliconRequestId=${encodeURIComponent(data.siliconRequestId)}`,
+          { signal }
+        );
+        if (!pollRes.ok) return {};
+        const poll = (await pollRes.json()) as typeof data;
+        if (poll.status === "done" && (poll.videoDataUrl || poll.videoUrl)) {
+          const resolved = await resolveStreamedVideoUrl(
+            poll.videoDataUrl ?? poll.videoUrl!,
+            signal,
+            createdBlobUrls
+          );
+          return { videoUrl: resolved, provider: poll.provider };
+        }
+        if (poll.status === "fallback_motion") return {};
+      }
+    }
+
+    // Gemini Omni polling (when paid tier GEMINI_API_KEY is configured)
     if (data.status === "pending" && data.interactionId) {
       for (let i = 0; i < 20; i++) {
         if (signal.aborted) return {};
@@ -123,17 +198,14 @@ async function tryCloudKeyframeToVideo(
           { signal }
         );
         if (!pollRes.ok) return {};
-        const poll = (await pollRes.json()) as {
-          status?: string;
-          provider?: string;
-          videoDataUrl?: string;
-        };
+        const poll = (await pollRes.json()) as typeof data;
         if (poll.status === "done" && poll.videoDataUrl) {
           return { videoUrl: poll.videoDataUrl, provider: poll.provider };
         }
         if (poll.status === "fallback_motion") return {};
       }
     }
+
     return {};
   } catch {
     return {};
@@ -345,9 +417,67 @@ export function VideoStudio() {
       signal: AbortSignal
     ) => {
       try {
-        const ttsPromise = fetchNaturalVoiceover(scene.narration, voice, signal);
+        if (mode === "images") {
+          const imgAsset = await resolveSceneKeyframe(
+            scene,
+            characterBible,
+            characterSeed,
+            ratio,
+            signal
+          );
+          if (signal.aborted) {
+            if (imgAsset.url.startsWith("blob:")) {
+              URL.revokeObjectURL(imgAsset.url);
+            }
+            return;
+          }
+          if (imgAsset.url.startsWith("blob:")) {
+            createdBlobUrlsRef.current.add(imgAsset.url);
+          }
 
-        // Step 1: Generate locked Studio Ghibli keyframe image first
+          updateScene(scene.sceneNumber, (current) => ({
+            ...current,
+            resolvedImageUrl: imgAsset.url,
+            visualSource: imgAsset.provider,
+          }));
+          setImageStates((prev) => ({
+            ...prev,
+            [scene.sceneNumber]: "loaded",
+          }));
+          return;
+        }
+
+        // Animated Video Mode: start voiceover + generate REAL AI animated video directly first!
+        const ttsPromise = fetchNaturalVoiceover(scene.narration, voice, signal);
+        const cloudVid = await tryCloudGenerativeVideo(
+          scene.imagePrompt,
+          scene.seed || characterSeed,
+          ratio,
+          signal,
+          createdBlobUrlsRef.current
+        );
+        if (signal.aborted) return;
+
+        const tts = await ttsPromise;
+        if (signal.aborted) return;
+
+        if (cloudVid.videoUrl) {
+          updateScene(scene.sceneNumber, (current) => ({
+            ...current,
+            resolvedVideoUrl: cloudVid.videoUrl,
+            videoSource: cloudVid.provider,
+            resolvedAudioUrl: tts.audioUrl,
+            audioDurationMs: tts.durationMs,
+          }));
+          setImageStates((prev) => ({
+            ...prev,
+            [scene.sceneNumber]: "loaded",
+          }));
+          setIsPlaying(true);
+          return;
+        }
+
+        // Cloud video quota unavailable -> fetch crisp Ghibli keyframe and synthesize smooth animated motion
         const imgAsset = await resolveSceneKeyframe(
           scene,
           characterBible,
@@ -355,20 +485,15 @@ export function VideoStudio() {
           ratio,
           signal
         );
-
         if (signal.aborted) {
           if (imgAsset.url.startsWith("blob:")) {
             URL.revokeObjectURL(imgAsset.url);
           }
           return;
         }
-
         if (imgAsset.url.startsWith("blob:")) {
           createdBlobUrlsRef.current.add(imgAsset.url);
         }
-
-        const tts = await ttsPromise;
-        if (signal.aborted) return;
 
         updateScene(scene.sceneNumber, (current) => ({
           ...current,
@@ -378,31 +503,6 @@ export function VideoStudio() {
           audioDurationMs: tts.durationMs,
         }));
 
-        if (mode === "images") {
-          setImageStates((prev) => ({ ...prev, [scene.sceneNumber]: "loaded" }));
-          return;
-        }
-
-        // Step 2: Animate the exact locked keyframe via cloud I2V or smooth 2.5D parallax fallback
-        const cloudVid = await tryCloudKeyframeToVideo(
-          imgAsset.url,
-          scene.imagePrompt,
-          characterSeed,
-          ratio,
-          signal
-        );
-        if (signal.aborted) return;
-
-        if (cloudVid.videoUrl) {
-          updateScene(scene.sceneNumber, (current) => ({
-            ...current,
-            resolvedVideoUrl: cloudVid.videoUrl,
-            videoSource: cloudVid.provider,
-          }));
-          setImageStates((prev) => ({ ...prev, [scene.sceneNumber]: "loaded" }));
-          return;
-        }
-
         enqueueClipRender(
           scene,
           imgAsset.url,
@@ -411,6 +511,7 @@ export function VideoStudio() {
           subtitlesEnabled,
           signal
         );
+        setIsPlaying(true);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setImageStates((prev) => ({ ...prev, [scene.sceneNumber]: "error" }));
@@ -678,44 +779,68 @@ export function VideoStudio() {
       );
       if (!targetScene) return;
 
-      // Always keep characterSeed & characterBible locked for strict character consistency
-      const lockedSeed = story.characterSeed;
+      const isSingle = story.scenes.length === 1;
+      const nextSeed = isSingle ? createRandomSeed() : story.characterSeed;
       const cleanBible = story.characterBible.replace(/\s+/g, " ").trim();
       const lockedPrompt = targetScene.imagePrompt
         .toLowerCase()
         .includes(cleanBible.slice(0, 20).toLowerCase())
         ? targetScene.imagePrompt
-        : `${cleanBible}, ${targetScene.imagePrompt}`.slice(0, 440);
+        : `${cleanBible}, ${targetScene.imagePrompt}`.slice(0, 520);
 
       const nextImageUrl = buildPollinationsImageUrl(
         lockedPrompt,
-        lockedSeed,
+        nextSeed,
         story.aspectRatio
       );
 
+      stopPlayback();
       setImageStates((prev) => ({ ...prev, [sceneNumber]: "loading" }));
-      updateScene(sceneNumber, (scene) => ({
-        ...scene,
-        seed: lockedSeed,
-        imagePrompt: lockedPrompt,
-        imageUrl: nextImageUrl,
-        resolvedImageUrl: undefined,
-        resolvedVideoUrl: undefined,
-      }));
+      if (isSingle) {
+        setStory((prev) =>
+          prev
+            ? {
+                ...prev,
+                characterSeed: nextSeed,
+                scenes: prev.scenes.map((scene) =>
+                  scene.sceneNumber === sceneNumber
+                    ? {
+                        ...scene,
+                        seed: nextSeed,
+                        imagePrompt: lockedPrompt,
+                        imageUrl: nextImageUrl,
+                        resolvedImageUrl: undefined,
+                        resolvedVideoUrl: undefined,
+                      }
+                    : scene
+                ),
+              }
+            : prev
+        );
+      } else {
+        updateScene(sceneNumber, (scene) => ({
+          ...scene,
+          seed: nextSeed,
+          imagePrompt: lockedPrompt,
+          imageUrl: nextImageUrl,
+          resolvedImageUrl: undefined,
+          resolvedVideoUrl: undefined,
+        }));
+      }
 
       const signal =
         pipelineAbortRef.current?.signal ?? new AbortController().signal;
       void resolveTwoStepScenePipeline(
         {
           ...targetScene,
-          seed: lockedSeed,
+          seed: nextSeed,
           imagePrompt: lockedPrompt,
           imageUrl: nextImageUrl,
           resolvedImageUrl: undefined,
           resolvedVideoUrl: undefined,
         },
         story.characterBible,
-        lockedSeed,
+        nextSeed,
         story.outputMode,
         story.aspectRatio,
         selectedVoice,
@@ -727,6 +852,7 @@ export function VideoStudio() {
       story,
       selectedVoice,
       showSubtitles,
+      stopPlayback,
       updateScene,
       resolveTwoStepScenePipeline,
     ]
@@ -792,6 +918,23 @@ export function VideoStudio() {
       return;
     }
 
+    if (story.outputMode === "images") {
+      await handleDownloadSceneClip(story.scenes[0]?.sceneNumber ?? 1);
+      return;
+    }
+
+    const primary = story.scenes[0];
+    if (
+      story.scenes.length === 1 &&
+      primary?.resolvedVideoUrl &&
+      primary.videoSource !== "motion-2.5d" &&
+      !showSubtitles &&
+      !primary.resolvedAudioUrl
+    ) {
+      await handleDownloadSceneClip(primary.sceneNumber);
+      return;
+    }
+
     stopPlayback();
     setValidationAlert(null);
     const abortController = new AbortController();
@@ -832,6 +975,7 @@ export function VideoStudio() {
     exportProgress.active,
     allScenesLoaded,
     loadedCount,
+    handleDownloadSceneClip,
     stopPlayback,
   ]);
 
@@ -917,52 +1061,98 @@ export function VideoStudio() {
 
             {/* Clean Pill Action Bar */}
             <div className="mx-auto mt-5 flex max-w-4xl flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={handleTogglePlayPause}
-                className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#4285F4] via-[#9B72CB] to-[#10B981] px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#4285F4]/20 transition-all hover:brightness-110 active:scale-[0.98] sm:text-sm"
-              >
-                {isPlaying ? (
-                  <>
-                    <Pause className="h-4 w-4 fill-current" />
-                    <span>Pause Animation</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-4 w-4 fill-current" />
-                    <span>Play Full Animation</span>
-                  </>
-                )}
-              </button>
+              {story.outputMode === "video" ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleTogglePlayPause}
+                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#4285F4] via-[#9B72CB] to-[#10B981] px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#4285F4]/20 transition-all hover:brightness-110 active:scale-[0.98] sm:text-sm"
+                  >
+                    {isPlaying ? (
+                      <>
+                        <Pause className="h-4 w-4 fill-current" />
+                        <span>Pause Video</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-4 w-4 fill-current" />
+                        <span>Play Video</span>
+                      </>
+                    )}
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleDownloadVideo}
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#1E1F20] px-5 py-2.5 text-xs font-medium text-[#E3E3E3] transition-colors hover:border-white/20 hover:bg-[#282A2C] active:scale-[0.98] sm:text-sm"
-              >
-                {exportProgress.active ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin text-[#4285F4]" />
+                  <button
+                    type="button"
+                    onClick={handleDownloadVideo}
+                    className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#1E1F20] px-5 py-2.5 text-xs font-medium text-[#E3E3E3] transition-colors hover:border-white/20 hover:bg-[#282A2C] active:scale-[0.98] sm:text-sm"
+                  >
+                    {exportProgress.active ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin text-[#4285F4]" />
+                        <span>
+                          Exporting {exportProgress.percent}% (Click to cancel)
+                        </span>
+                      </>
+                    ) : anySceneLoading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin text-[#9B72CB]" />
+                        <span>Animating AI video...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-4 w-4 text-[#10B981]" />
+                        <span>Download Video</span>
+                      </>
+                    )}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={anySceneLoading}
+                    onClick={() =>
+                      handleRegenerateScene(story.scenes[0]?.sceneNumber ?? 1)
+                    }
+                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#4285F4] via-[#9B72CB] to-[#10B981] px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#4285F4]/20 transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-60 sm:text-sm"
+                  >
+                    <RefreshCw
+                      className={`h-4 w-4 ${anySceneLoading ? "animate-spin" : ""}`}
+                    />
                     <span>
-                      Exporting {exportProgress.percent}% (Click to cancel)
+                      {anySceneLoading ? "Rendering Photo..." : "Regenerate Photo"}
                     </span>
-                  </>
-                ) : anySceneLoading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin text-[#9B72CB]" />
-                    <span>
-                      {story.outputMode === "video"
-                        ? `Animating clips (${loadedCount}/${story.scenes.length})`
-                        : `Rendering visuals (${loadedCount}/${story.scenes.length})`}
-                    </span>
-                  </>
-                ) : (
-                  <>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={anySceneLoading}
+                    onClick={handleDownloadVideo}
+                    className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#1E1F20] px-5 py-2.5 text-xs font-medium text-[#E3E3E3] transition-colors hover:border-white/20 hover:bg-[#282A2C] active:scale-[0.98] disabled:opacity-50 sm:text-sm"
+                  >
                     <Download className="h-4 w-4 text-[#10B981]" />
-                    <span>Download Full Video</span>
-                  </>
-                )}
-              </button>
+                    <span>Download Photo</span>
+                  </button>
+                </>
+              )}
+
+              {story.outputMode === "video" && (
+                <button
+                  type="button"
+                  disabled={anySceneLoading}
+                  onClick={() =>
+                    handleRegenerateScene(story.scenes[0]?.sceneNumber ?? 1)
+                  }
+                  className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#1E1F20] px-4 py-2.5 text-xs font-medium text-[#E3E3E3] transition-colors hover:border-white/20 hover:bg-[#282A2C] active:scale-[0.98] disabled:opacity-50 sm:text-sm"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 text-[#9B72CB] ${
+                      anySceneLoading ? "animate-spin" : ""
+                    }`}
+                  />
+                  <span>Regenerate</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -970,7 +1160,7 @@ export function VideoStudio() {
                 className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#1E1F20] px-5 py-2.5 text-xs font-medium text-[#C4C7C5] transition-colors hover:border-white/20 hover:bg-[#282A2C] hover:text-white active:scale-[0.98] sm:text-sm"
               >
                 <Plus className="h-4 w-4" />
-                <span>New Story</span>
+                <span>New Prompt</span>
               </button>
             </div>
 

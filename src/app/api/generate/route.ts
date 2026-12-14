@@ -52,7 +52,8 @@ const llmOutputSchema = z.object({
         motionEffect: z.enum(MOTION_EFFECTS).default("leaves"),
       })
     )
-    .length(4),
+    .min(1)
+    .max(4),
 });
 
 const storyboardJsonSchema = {
@@ -61,41 +62,41 @@ const storyboardJsonSchema = {
     title: {
       type: "string",
       description:
-        "A concise 3-to-6 word English title for the Studio Ghibli animated film.",
+        "A concise 3-to-6 word English title matching the user's exact idea.",
     },
     characterBible: {
       type: "string",
       description:
-        "Immutable visual character sheet (12-18 words): exact hair color & hairstyle, eye color, specific outfit colors & accessories, age, and species/build.",
+        "Concise visual appearance anchor preserving EVERY subject, color, prop, and detail requested by the user (10-22 words).",
     },
     scenes: {
       type: "array",
-      minItems: 4,
-      maxItems: 4,
+      minItems: 1,
+      maxItems: 1,
       description:
-        "Exactly 4 sequential scenes forming a cohesive story arc: opening, discovery, climax, and heartwarming resolution.",
+        "Exactly 1 unified, ultra-detailed centerpiece scene faithful 100% to the user prompt.",
       items: {
         type: "object",
         properties: {
           sceneNumber: {
             type: "integer",
-            description: "Scene index from 1 to 4.",
+            description: "Scene index, always 1.",
           },
           narration: {
             type: "string",
             description:
-              "One natural, vivid English voiceover sentence (10-18 words) describing a concrete visible moment.",
+              "One vivid, natural English narration sentence (10-18 words) describing this exact scene.",
           },
           imagePrompt: {
             type: "string",
             description:
-              "A clear 22-to-36 word scene action, camera angle, lighting, and lush setting matching narration directly, without duplicating style tags or text.",
+              "Rich 25-to-50 word visual & physical-motion prompt preserving EVERY object, creature, action, clothing, camera framing, and atmosphere described by the user, with dynamic motion verbs for animation.",
           },
           motionEffect: {
             type: "string",
             enum: ["sparkles", "lanterns", "rain", "leaves", "dust"],
             description:
-              "Best Ghibli atmospheric motion particle layer for this scene.",
+              "Best Ghibli atmospheric particle layer matching the scene.",
           },
         },
         required: ["sceneNumber", "narration", "imagePrompt", "motionEffect"],
@@ -119,27 +120,36 @@ function buildConsistentGhibliPrompt(
   let cleanAction = sceneActionPrompt.replace(/\s+/g, " ").trim();
 
   // Avoid duplicating the bible if the LLM already started with it verbatim
-  if (cleanAction.toLowerCase().startsWith(cleanBible.toLowerCase())) {
+  if (cleanAction.toLowerCase().startsWith(cleanBible.slice(0, 24).toLowerCase())) {
     cleanAction = cleanAction.slice(cleanBible.length).replace(/^[,.\s]+/, "");
   }
 
-  return `${cleanBible}, ${cleanAction}, ${GHIBLI_STYLE_PROMPT}`.slice(0, 440);
+  return `${cleanBible}, ${cleanAction}, ${GHIBLI_STYLE_PROMPT}`.slice(0, 560);
 }
 
-function buildSystemInstruction(aspectRatio: AspectRatio): string {
+function buildSystemInstruction(
+  aspectRatio: AspectRatio,
+  outputMode: OutputMode
+): string {
   const framing =
     aspectRatio === "9:16"
       ? "vertical 9:16 portrait composition"
       : "wide 16:9 widescreen cinematic framing";
 
+  const motionRule =
+    outputMode === "video"
+      ? "Include explicit physical animation & camera action (characters actively moving, hair/clothes blowing in the wind, ambient foliage/water/clouds moving, smooth cinematic camera drift)."
+      : "Focus on rich, crystal-clear visual composition, sharp silhouettes, clean anatomy, atmospheric lighting, and hand-painted Studio Ghibli background depth.";
+
   return [
-    "You are an acclaimed Studio Ghibli animation director and storyboard writer.",
-    "STRICT CHARACTER CONSISTENCY & VISUAL GROUNDING RULES:",
-    "1. First create `characterBible`: an immutable 12-to-18 word visual character sheet specifying exact hair color & style, eye color, specific outfit colors & accessories, age, and species/build.",
-    "2. Write 4 sequential `scenes` forming a clear narrative arc (introduction, discovery, climax, gentle resolution).",
-    "3. Each `narration` must be 1 vivid, natural English sentence (10-18 words) describing a concrete visual moment.",
-    `4. Each \`imagePrompt\` (22-36 words) must depict the exact action, props, and setting spoken in \`narration\`, using ${framing}. Do NOT invent unrelated objects.`,
-    "5. Output strict JSON matching { title, characterBible, scenes: [{ sceneNumber, narration, imagePrompt, motionEffect }] }.",
+    "You are a master Studio Ghibli film director and visual prompt engineer.",
+    "STRICT FIDELITY & SINGLE-MASTERPIECE RULES:",
+    "1. Preserve EVERY exact subject, creature, outfit, color, prop, mood, and setting mentioned in the user prompt. NEVER swap or invent unrelated characters or objects.",
+    "2. Create `characterBible`: a concise visual anchor locking the exact appearance of the main subject(s) in the user's request.",
+    `3. Write EXACTLY 1 unified centerpiece scene (\`scenes\` array with 1 item, sceneNumber=1) tailored to ${framing}.`,
+    `4. ${motionRule}`,
+    "5. `narration` must be 1 natural, expressive English sentence (10-18 words) describing the scene.",
+    "6. Output strict JSON matching { title, characterBible, scenes: [{ sceneNumber, narration, imagePrompt, motionEffect }] }.",
   ].join("\n");
 }
 
@@ -292,46 +302,41 @@ async function tryOpenAiCompatibleStoryPool(
 
 function buildLocalGhibliFallback(
   userIdea: string,
+  outputMode: OutputMode,
   aspectRatio: AspectRatio
 ): z.infer<typeof llmOutputSchema> {
   const cleanIdea = userIdea.replace(/\s+/g, " ").trim();
-  const shortSubject = cleanIdea.split(/[.!?]/)[0].slice(0, 72);
+  const shortSubject = cleanIdea.slice(0, 140);
   const framing =
-    aspectRatio === "9:16" ? "vertical portrait framing" : "wide panoramic framing";
+    aspectRatio === "9:16" ? "vertical 9:16 portrait framing" : "wide 16:9 cinematic framing";
 
-  const characterBible =
-    "A spirited young traveler with warm chestnut hair, bright amber eyes, wearing a mossy green hooded cloak and leather satchel";
+  const motionSuffix =
+    outputMode === "video"
+      ? "smooth lively movement, gentle wind swaying hair and foliage, drifting clouds, fluid camera motion"
+      : "crisp hand-painted detail, expressive character anatomy, golden sunlight, lush background depth";
+
+  const characterBible = shortSubject;
+  const titleWords = cleanIdea
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 5)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
 
   return {
-    title: "Whispers Over Sunlit Hills",
+    title: titleWords || "Studio Ghibli Creation",
     characterBible,
     scenes: [
       {
         sceneNumber: 1,
-        narration: `At dawn, our traveler set out across emerald hills inspired by ${shortSubject}.`,
-        imagePrompt: `standing on a breezy emerald hillside overlooking a misty valley at sunrise, wind rippling cloak, ${framing}`,
-        motionEffect: "leaves",
-      },
-      {
-        sceneNumber: 2,
-        narration:
-          "Along a moss-covered stone path, glowing spirits drifted gently beside ancient whispering trees.",
-        imagePrompt: `walking past towering moss-covered cedar trees and glowing forest wisps along a dappled stone path, ${framing}`,
-        motionEffect: "sparkles",
-      },
-      {
-        sceneNumber: 3,
-        narration:
-          "Beneath warm paper lanterns, the journey reached a magical moment of wonder and discovery.",
-        imagePrompt: `pausing in awe beneath warm floating golden lanterns beside a clear stream reflecting clouds, ${framing}`,
-        motionEffect: "lanterns",
-      },
-      {
-        sceneNumber: 4,
-        narration:
-          "As twilight painted the sky in amber and violet, peace settled softly across the valley.",
-        imagePrompt: `smiling peacefully while watching drifting sunlit clouds over a serene village at golden twilight, ${framing}`,
-        motionEffect: "dust",
+        narration: `A magical Studio Ghibli scene unfolds featuring ${cleanIdea.slice(0, 95)}.`,
+        imagePrompt: `${cleanIdea}, ${motionSuffix}, ${framing}`,
+        motionEffect: /rain|storm|water|ocean/i.test(cleanIdea)
+          ? "rain"
+          : /lantern|night|fire|moon|star/i.test(cleanIdea)
+            ? "lanterns"
+            : "leaves",
       },
     ],
   };
@@ -357,11 +362,12 @@ export async function POST(request: Request) {
     }
 
     const { prompt, outputMode, aspectRatio } = parsedRequest.data;
-    const systemInstruction = buildSystemInstruction(aspectRatio);
+    const systemInstruction = buildSystemInstruction(aspectRatio, outputMode);
     const userPrompt = [
-      `Story premise: "${prompt}"`,
+      `User request (preserve every detail faithfully): "${prompt}"`,
+      `Output type: ${outputMode === "video" ? "1 Animated Studio Ghibli Video" : "1 High-Detail Studio Ghibli Illustration"}`,
       `Target aesthetic: Studio Ghibli Anime (${aspectRatio})`,
-      "Return clean JSON matching the schema with title, characterBible, and 4 scenes.",
+      "Return clean JSON matching the schema with title, characterBible, and 1 scene.",
     ].join("\n");
 
     // Zero-error multi-provider waterfall: Gemini -> Groq -> OpenRouter -> Local Template
@@ -391,24 +397,22 @@ export async function POST(request: Request) {
 
     const finalStory = result
       ? result.data
-      : buildLocalGhibliFallback(prompt, aspectRatio);
+      : buildLocalGhibliFallback(prompt, outputMode, aspectRatio);
     const modelUsed = result ? result.modelUsed : "ghibli-local-director";
 
     const characterSeed = createRandomSeed();
     const characterBible = finalStory.characterBible.trim();
 
     const scenes: SceneItem[] = finalStory.scenes
-      .slice()
-      .sort((a, b) => a.sceneNumber - b.sceneNumber)
-      .map((scene, index) => {
-        const sceneNumber = index + 1;
+      .slice(0, 1)
+      .map((scene) => {
         const fullPrompt = buildConsistentGhibliPrompt(
           characterBible,
           scene.imagePrompt
         );
 
         return {
-          sceneNumber,
+          sceneNumber: 1,
           narration: scene.narration.trim(),
           imagePrompt: fullPrompt,
           motionEffect: scene.motionEffect as MotionEffect,
@@ -437,7 +441,7 @@ export async function POST(request: Request) {
     console.warn("[/api/generate] Falling back to local template:", err);
 
     const fallbackSeed = createRandomSeed();
-    const fallback = buildLocalGhibliFallback("magical journey", "16:9");
+    const fallback = buildLocalGhibliFallback("Studio Ghibli scenic meadow", "video", "16:9");
     const scenes: SceneItem[] = fallback.scenes.map((scene, idx) => {
       const fullPrompt = buildConsistentGhibliPrompt(
         fallback.characterBible,

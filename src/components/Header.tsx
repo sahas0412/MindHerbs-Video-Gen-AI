@@ -2,6 +2,7 @@
 
 import { GeminiSparkle } from "@/components/GeminiSparkle";
 import {
+  APP_VERSION,
   GHIBLI_STYLE_LABEL,
   type AspectRatio,
   type OutputMode,
@@ -29,16 +30,21 @@ export function Header({
           className="group flex items-center gap-2.5 text-left focus:outline-none"
           aria-label="MindHerbs AI Video Generator Home"
         >
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-[#1E1F20] transition-colors group-hover:bg-[#282A2C]">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#1E1F20] transition-colors group-hover:bg-[#282A2C]">
             <GeminiSparkle className="h-4 w-4 transition-transform duration-300 group-hover:scale-110" />
           </span>
-          <div className="flex items-center gap-2">
-            <span className="font-display text-[15px] font-semibold tracking-tight text-[#E3E3E3] sm:text-base">
-              MindHerbs AI Video Generator
-            </span>
-            <span className="hidden items-center gap-1 rounded-full border border-white/10 bg-[#1E1F20] px-2 py-0.5 text-[11px] font-medium text-[#9AA0A6] sm:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-[#4285F4] via-[#9B72CB] to-[#10B981]" />
-              Studio
+          <div className="flex flex-col leading-tight">
+            <div className="flex items-center gap-2">
+              <span className="font-display text-[15px] font-semibold tracking-tight text-[#E3E3E3] sm:text-base">
+                MindHerbs AI Video Generator
+              </span>
+              <span className="hidden items-center gap-1 rounded-full border border-white/10 bg-[#1E1F20] px-2 py-0.5 text-[11px] font-medium text-[#9AA0A6] sm:inline-flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-[#4285F4] via-[#9B72CB] to-[#10B981]" />
+                Studio
+              </span>
+            </div>
+            <span className="mt-0.5 text-[11px] font-medium tracking-wide text-[#9AA0A6]">
+              {APP_VERSION} · Studio Ghibli Edition
             </span>
           </div>
         </button>
@@ -52,7 +58,7 @@ export function Header({
             )}
             {outputMode && (
               <span className="rounded-full border border-white/10 bg-[#1E1F20] px-3 py-1 text-xs font-medium text-[#E3E3E3]">
-                {outputMode === "video" ? "4 Animated Clips" : "4 Story Images"}
+                {outputMode === "video" ? "Animated Video" : "Ghibli Photo"}
               </span>
             )}
             <div className="flex items-center gap-2 rounded-full border border-white/10 bg-[#1E1F20] px-3 py-1 text-xs text-[#C4C7C5]">

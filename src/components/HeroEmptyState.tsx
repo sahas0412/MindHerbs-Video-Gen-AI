@@ -25,9 +25,9 @@ export function HeroEmptyState({ onSelectStarter }: HeroEmptyStateProps) {
       </h1>
 
       <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#9AA0A6] sm:text-base">
-        Describe any story below, pick 16:9 widescreen or 9:16 Reels format, and
-        MindHerbs directs 4 character-consistent Studio Ghibli scenes with
-        animated motion, natural narration, and optional subtitles.
+        Describe any scene or story below, pick 16:9 widescreen or 9:16 Reels
+        format, and MindHerbs creates one high-detail Studio Ghibli animated
+        video or crisp illustration — with optional narration and subtitles.
       </p>
 
       <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">

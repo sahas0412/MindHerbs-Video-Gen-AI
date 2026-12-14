@@ -260,89 +260,91 @@ export function CinemaPlayer({
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleSubtitles}
-            aria-pressed={showSubtitles}
-            aria-label={showSubtitles ? "Hide subtitles" : "Show subtitles"}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-              showSubtitles
-                ? "border-[#4285F4]/40 bg-[#1E1F20] text-[#E3E3E3]"
-                : "border-white/10 bg-[#1E1F20] text-[#9AA0A6] hover:text-white"
-            }`}
-          >
-            <Captions
-              className={`h-3.5 w-3.5 ${
-                showSubtitles ? "text-[#4285F4]" : "text-[#9AA0A6]"
-              }`}
-            />
-            <span>Subtitles: {showSubtitles ? "On" : "Off"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsMuted((prev) => !prev)}
-            aria-label={isMuted ? "Unmute voiceover" : "Mute voiceover"}
-            title={isMuted ? "Unmute voiceover" : "Mute voiceover"}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-[#1E1F20] text-[#C4C7C5] transition-colors hover:bg-[#282A2C] hover:text-white"
-          >
-            {isMuted ? (
-              <VolumeX className="h-3.5 w-3.5 text-[#9AA0A6]" />
-            ) : (
-              <Volume2 className="h-3.5 w-3.5 text-[#10B981]" />
-            )}
-          </button>
-
-          <div ref={voiceDropdownRef} className="relative">
+        {outputMode === "video" && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setVoiceMenuOpen((prev) => !prev)}
-              aria-label="Select narrator voice"
-              aria-expanded={voiceMenuOpen}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#E3E3E3] transition-colors hover:border-white/20 hover:bg-[#282A2C]"
+              onClick={onToggleSubtitles}
+              aria-pressed={showSubtitles}
+              aria-label={showSubtitles ? "Hide subtitles" : "Show subtitles"}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                showSubtitles
+                  ? "border-[#4285F4]/40 bg-[#1E1F20] text-[#E3E3E3]"
+                  : "border-white/10 bg-[#1E1F20] text-[#9AA0A6] hover:text-white"
+              }`}
             >
-              <span className="text-[#9AA0A6]">Voice:</span>
-              <span>{currentVoiceMeta.label}</span>
-              <ChevronDown
-                className={`h-3.5 w-3.5 text-[#9AA0A6] transition-transform ${
-                  voiceMenuOpen ? "rotate-180" : ""
+              <Captions
+                className={`h-3.5 w-3.5 ${
+                  showSubtitles ? "text-[#4285F4]" : "text-[#9AA0A6]"
                 }`}
               />
+              <span>Subtitles: {showSubtitles ? "On" : "Off"}</span>
             </button>
 
-            {voiceMenuOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-white/10 bg-[#1E1F20] p-1.5 shadow-2xl shadow-black/80">
-                <div className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[#9AA0A6]">
-                  Narrator Voice
+            <button
+              type="button"
+              onClick={() => setIsMuted((prev) => !prev)}
+              aria-label={isMuted ? "Unmute voiceover" : "Mute voiceover"}
+              title={isMuted ? "Unmute voiceover" : "Mute voiceover"}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-[#1E1F20] text-[#C4C7C5] transition-colors hover:bg-[#282A2C] hover:text-white"
+            >
+              {isMuted ? (
+                <VolumeX className="h-3.5 w-3.5 text-[#9AA0A6]" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5 text-[#10B981]" />
+              )}
+            </button>
+
+            <div ref={voiceDropdownRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setVoiceMenuOpen((prev) => !prev)}
+                aria-label="Select narrator voice"
+                aria-expanded={voiceMenuOpen}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#1E1F20] px-3 py-1.5 text-xs font-medium text-[#E3E3E3] transition-colors hover:border-white/20 hover:bg-[#282A2C]"
+              >
+                <span className="text-[#9AA0A6]">Voice:</span>
+                <span>{currentVoiceMeta.label}</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-[#9AA0A6] transition-transform ${
+                    voiceMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {voiceMenuOpen && (
+                <div className="absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-white/10 bg-[#1E1F20] p-1.5 shadow-2xl shadow-black/80">
+                  <div className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-[#9AA0A6]">
+                    Narrator Voice
+                  </div>
+                  {GEMINI_VOICES.map((voice) => {
+                    const active = voice.id === selectedVoice;
+                    return (
+                      <button
+                        key={voice.id}
+                        type="button"
+                        onClick={() => {
+                          onVoiceChange(voice.id);
+                          setVoiceMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                          active
+                            ? "bg-[#282A2C] font-medium text-white"
+                            : "text-[#C4C7C5] hover:bg-[#282A2C]/70 hover:text-white"
+                        }`}
+                      >
+                        <span>{voice.label}</span>
+                        <span className="text-[10px] text-[#9AA0A6]">
+                          {voice.description}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-                {GEMINI_VOICES.map((voice) => {
-                  const active = voice.id === selectedVoice;
-                  return (
-                    <button
-                      key={voice.id}
-                      type="button"
-                      onClick={() => {
-                        onVoiceChange(voice.id);
-                        setVoiceMenuOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
-                        active
-                          ? "bg-[#282A2C] font-medium text-white"
-                          : "text-[#C4C7C5] hover:bg-[#282A2C]/70 hover:text-white"
-                      }`}
-                    >
-                      <span>{voice.label}</span>
-                      <span className="text-[10px] text-[#9AA0A6]">
-                        {voice.description}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Dynamic 16:9 or 9:16 Cinema Frame */}
@@ -378,6 +380,8 @@ export function CinemaPlayer({
                   muted
                   loop
                   playsInline
+                  autoPlay={isPlaying}
+                  onLoadedData={() => onImageLoad(scene.sceneNumber)}
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -385,12 +389,16 @@ export function CinemaPlayer({
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
                     src={imgSrc}
-                    alt={`Scene ${scene.sceneNumber}`}
+                    alt={title || `Scene ${scene.sceneNumber}`}
                     onLoad={() => onImageLoad(scene.sceneNumber)}
                     onError={() => onImageError(scene.sceneNumber)}
-                    className={`h-full w-full object-cover will-change-transform ${
-                      isCurrent ? kbClass : ""
-                    } ${!isPlaying && isCurrent ? "kb-paused" : ""}`}
+                    className={`h-full w-full object-cover ${
+                      outputMode === "video"
+                        ? `will-change-transform ${isCurrent ? kbClass : ""} ${
+                            !isPlaying && isCurrent ? "kb-paused" : ""
+                          }`
+                        : ""
+                    }`}
                   />
                 )
               )}
@@ -403,8 +411,8 @@ export function CinemaPlayer({
             <GeminiSparkle className="h-7 w-7 animate-spin" />
             <p className="text-xs font-medium tracking-wide text-[#C4C7C5]">
               {outputMode === "video"
-                ? `Animating Ghibli Scene ${activeScene.sceneNumber} of ${scenes.length}...`
-                : `Illustrating Ghibli Scene ${activeScene.sceneNumber} of ${scenes.length}...`}
+                ? "Animating your Studio Ghibli video (~35-45s)..."
+                : "Generating high-detail Studio Ghibli photo..."}
             </p>
           </div>
         )}
@@ -412,7 +420,7 @@ export function CinemaPlayer({
         {activeImageStatus === "error" && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-[#1E1F20]/95 px-4 text-center">
             <p className="text-sm text-[#C4C7C5]">
-              Scene {activeScene.sceneNumber} took too long to render.
+              Visual took too long to render.
             </p>
             <button
               type="button"
@@ -420,12 +428,12 @@ export function CinemaPlayer({
               className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#282A2C] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#343639]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              Retry Scene
+              Retry
             </button>
           </div>
         )}
 
-        {/* Top-left Scene Counter Pill */}
+        {/* Top-left Status Badge Pill */}
         <div className="pointer-events-none absolute left-4 top-4 z-30 flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#131314]/70 px-3 py-1 text-xs font-medium text-[#E3E3E3] backdrop-blur-md">
             <span
@@ -433,12 +441,19 @@ export function CinemaPlayer({
                 isPlaying ? "animate-pulse bg-[#10B981]" : "bg-[#4285F4]"
               }`}
             />
-            Scene {activeScene.sceneNumber} / {scenes.length}
+            {outputMode === "images"
+              ? "Ghibli Photo"
+              : scenes.length === 1
+                ? activeScene.videoSource &&
+                  activeScene.videoSource !== "motion-2.5d"
+                  ? "AI Animated Video"
+                  : "Animated Video"
+                : `Scene ${activeScene.sceneNumber} / ${scenes.length}`}
           </span>
         </div>
 
-        {/* Center Play Overlay when Paused & Loaded */}
-        {!isPlaying && activeImageStatus === "loaded" && (
+        {/* Center Play Overlay when Video is Paused & Loaded */}
+        {outputMode === "video" && !isPlaying && activeImageStatus === "loaded" && (
           <button
             type="button"
             onClick={() => onPlayingChange(true)}
@@ -451,8 +466,8 @@ export function CinemaPlayer({
           </button>
         )}
 
-        {/* Optional Outfit-Styled Synced Subtitles */}
-        {showSubtitles && (
+        {/* Optional Outfit-Styled Synced Subtitles (Video Mode Only) */}
+        {outputMode === "video" && showSubtitles && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#131314]/85 via-[#131314]/35 to-transparent px-4 pb-8 pt-14 sm:px-6 sm:pb-9">
             <div className="mx-auto max-w-2xl text-center">
               <p
@@ -467,35 +482,37 @@ export function CinemaPlayer({
           </div>
         )}
 
-        {/* Bottom 4-Scene Segmented Progress Scrubber */}
-        <div className="absolute inset-x-4 bottom-3 z-30 flex items-center gap-1.5">
-          {scenes.map((scene, idx) => {
-            const isPast = idx < activeSceneIndex;
-            const isCurrent = idx === activeSceneIndex;
-            const widthPct = isPast
-              ? 100
-              : isCurrent
-                ? isPlaying
-                  ? sceneProgressPct
-                  : 100
-                : 0;
+        {/* Bottom Progress Scrubber (Video Mode Only) */}
+        {outputMode === "video" && (
+          <div className="absolute inset-x-4 bottom-3 z-30 flex items-center gap-1.5">
+            {scenes.map((scene, idx) => {
+              const isPast = idx < activeSceneIndex;
+              const isCurrent = idx === activeSceneIndex;
+              const widthPct = isPast
+                ? 100
+                : isCurrent
+                  ? isPlaying
+                    ? sceneProgressPct
+                    : 100
+                  : 0;
 
-            return (
-              <button
-                key={scene.sceneNumber}
-                type="button"
-                onClick={() => onSelectScene(idx)}
-                aria-label={`Jump to Scene ${scene.sceneNumber}`}
-                className="group/seg relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/20 transition-all hover:h-2 focus:outline-none"
-              >
-                <span
-                  className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#4285F4] via-[#9B72CB] to-[#10B981] transition-[width] duration-150"
-                  style={{ width: `${widthPct}%` }}
-                />
-              </button>
-            );
-          })}
-        </div>
+              return (
+                <button
+                  key={scene.sceneNumber}
+                  type="button"
+                  onClick={() => onSelectScene(idx)}
+                  aria-label={`Jump to Scene ${scene.sceneNumber}`}
+                  className="group/seg relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/20 transition-all hover:h-2 focus:outline-none"
+                >
+                  <span
+                    className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#4285F4] via-[#9B72CB] to-[#10B981] transition-[width] duration-150"
+                    style={{ width: `${widthPct}%` }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

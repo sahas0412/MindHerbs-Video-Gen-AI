@@ -1,3 +1,5 @@
+export const APP_VERSION = "v3.0.0" as const;
+
 export const GHIBLI_STYLE_LABEL = "Studio Ghibli Anime" as const;
 
 export const GHIBLI_STYLE_PROMPT =
@@ -21,6 +23,8 @@ export const ANIME_HORDE_MODELS = [
 export function getAspectDimensions(aspectRatio: AspectRatio): {
   width: number;
   height: number;
+  ltxWidth: number;
+  ltxHeight: number;
   hordeWidth: number;
   hordeHeight: number;
 } {
@@ -28,6 +32,8 @@ export function getAspectDimensions(aspectRatio: AspectRatio): {
     return {
       width: 720,
       height: 1280,
+      ltxWidth: 512,
+      ltxHeight: 768,
       hordeWidth: 320,
       hordeHeight: 576,
     };
@@ -35,6 +41,8 @@ export function getAspectDimensions(aspectRatio: AspectRatio): {
   return {
     width: 1280,
     height: 720,
+    ltxWidth: 768,
+    ltxHeight: 512,
     hordeWidth: 576,
     hordeHeight: 320,
   };

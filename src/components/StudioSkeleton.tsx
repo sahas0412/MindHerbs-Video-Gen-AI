@@ -42,35 +42,33 @@ export function StudioSkeleton({ prompt, aspectRatio }: StudioSkeletonProps) {
         </div>
         <div className="space-y-1">
           <p className="font-display text-base font-medium text-[#E3E3E3]">
-            Directing your Studio Ghibli story...
+            Directing your Studio Ghibli creation...
           </p>
           <p className="text-xs text-[#9AA0A6]">
-            Locking character bible, 4 consistent scenes, and voiceover
+            Preparing accurate visual prompt, motion physics, and Studio Ghibli framing
           </p>
         </div>
       </div>
 
-      {/* Storyboard Shimmer Grid */}
-      <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[1, 2, 3, 4].map((idx) => (
+      {/* Single Focused Prompt Inspector Skeleton */}
+      <div className="mx-auto mt-8 max-w-4xl overflow-hidden rounded-2xl border border-white/10 bg-[#1E1F20] p-4">
+        <div className="flex flex-col gap-4 sm:flex-row">
           <div
-            key={idx}
-            className="overflow-hidden rounded-2xl border border-white/10 bg-[#1E1F20]"
-          >
-            <div
-              className={`ai-shimmer w-full border-b border-white/5 ${
-                isVertical ? "mx-auto aspect-[9/16] max-h-60" : "aspect-video"
-              }`}
-            />
-            <div className="space-y-2.5 p-3.5">
-              <div className="ai-shimmer h-3 w-16 rounded-full" />
-              <div className="ai-shimmer h-14 w-full rounded-xl" />
-              <div className="flex justify-end">
-                <div className="ai-shimmer h-7 w-24 rounded-full" />
-              </div>
+            className={`ai-shimmer shrink-0 rounded-xl border border-white/5 ${
+              isVertical ? "mx-auto aspect-[9/16] h-48" : "aspect-video w-full sm:w-64"
+            }`}
+          />
+          <div className="flex flex-1 flex-col justify-between space-y-3">
+            <div className="space-y-2">
+              <div className="ai-shimmer h-3 w-28 rounded-full" />
+              <div className="ai-shimmer h-16 w-full rounded-xl" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <div className="ai-shimmer h-8 w-24 rounded-full" />
+              <div className="ai-shimmer h-8 w-28 rounded-full" />
             </div>
           </div>
-        ))}
+        </div>
       </div>
     </div>
   );
