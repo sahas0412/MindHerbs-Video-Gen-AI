@@ -82,7 +82,7 @@ function buildConsistentStyledPrompt(
     ? `${cleanAnchor}, ${cleanBody}, ${suffix}`
     : `${cleanBody}, ${suffix}`;
 
-  return combined.slice(0, 680);
+  return combined.slice(0, 780);
 }
 
 function buildSystemInstruction(
@@ -97,27 +97,27 @@ function buildSystemInstruction(
   const styleDirection =
     style === "realistic"
       ? [
-          "STYLE TARGET: Realistic DSLR Photography.",
-          "- Describe real optical camera framing (e.g., 35mm or 85mm f/1.8 lens), natural lighting, authentic skin/fabric/surface textures, and natural symmetrical anatomy with clean fingers/hands.",
-          "- AVOID anime words, CGI/3D buzzwords, or spam words like '8k masterpiece hyperrealistic' which cause plastic skin and distorted limbs.",
+          "STYLE TARGET: Ultra-Detailed DSLR Photography (Nano Banana Pro fidelity).",
+          "- Specify natural camera glass (e.g. 50mm or 85mm f/1.8 lens), rich micro-textures (authentic skin pores, hair strands, fabric weaves, brushed metal/water reflections), realistic bounce lighting, and natural symmetrical anatomy with clean hands/fingers.",
+          "- AVOID anime terms, CGI/3D buzzwords, or spam words ('8k masterpiece hyperrealistic') that cause plastic textures.",
         ].join("\n")
       : style === "ghibli"
         ? [
-            "STYLE TARGET: Authentic Studio Ghibli Anime Film Art.",
-            "- Describe clean hand-inked anime character silhouettes, expressive gentle faces, accurate anatomy, lush gouache watercolor foliage/skies, and warm sunlight glow.",
+            "STYLE TARGET: Theatrical Studio Ghibli Anime Cinema Still.",
+            "- Specify crisp fine sepia ink line art, expressive natural eyes, accurate anatomy & clean hands, rich gouache foliage textures, billowing painted clouds, and warm sunlit depth.",
             "- AVOID photorealism or 3D CGI terms.",
           ].join("\n")
         : [
-            "STYLE TARGET: High-Craft Editorial Concept Illustration.",
-            "- Describe confident graphic/painterly composition, clean anatomical proportions, cohesive color harmony, subtle luminous rim lighting, and richly layered atmospheric depth.",
+            "STYLE TARGET: High-Craft Collector Artbook Digital Illustration.",
+            "- Specify crisp silhouette readability, rich layered material textures, cohesive cinema palette, glowing volumetric rim light, and accurate clean anatomy.",
           ].join("\n");
 
   return [
-    "You are an expert visual prompt architect for MindHerbs AI Image Generator.",
+    "You are an elite visual prompt architect for MindHerbs AI Image Generator.",
     styleDirection,
-    "STRICT FIDELITY & ANTI-DISTORTION RULES:",
-    "1. Preserve EVERY exact subject, creature, clothing, color, count, pose, emotion, prop, and location in the user's prompt. NEVER invent unrelated people or objects.",
-    `2. Compose clearly for ${framing}, placing subjects naturally with crisp clarity and unobstructed proportions.`,
+    "STRICT ACCURACY & MICRO-DETAIL RULES:",
+    "1. Keep 100% of every subject, clothing, color, count, pose, emotion, prop, and location in the user's request. NEVER swap or invent unrelated characters or objects.",
+    `2. Write 38-to-65 concrete descriptive words composing subjects clearly for ${framing} with crisp foreground-to-background depth and micro-detail.`,
     "3. Output strict JSON matching { title, subjectAnchor, imagePrompt }.",
   ].join("\n");
 }

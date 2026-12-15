@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import {
   ANIME_HORDE_MODELS,
@@ -78,7 +79,7 @@ function buildEnforcedStyledPrompt(
     assembled = `${assembled}, ${styleMeta.promptSuffix}`;
   }
 
-  return assembled.slice(0, 680);
+  return assembled.slice(0, 780);
 }
 
 function isAllowedProxyUrl(urlString: string): boolean {
@@ -105,6 +106,61 @@ function isAllowedProxyUrl(urlString: string): boolean {
   }
 }
 
+async function tryGeminiNanoBananaPool(
+  prompt: string,
+  aspectRatio: AspectRatio
+): Promise<{ ok: true; dataUrl: string; provider: string } | { ok: false }> {
+  const keys = getOrderedKeyPool("gemini", process.env.GEMINI_API_KEY);
+  if (keys.length === 0) return { ok: false };
+
+  const nanoModels = ["gemini-nano-banana-3", "gemini-nano-banana-2.1"];
+
+  for (const apiKey of keys) {
+    if (isKeyCoolingDown("gemini_nano_banana", apiKey)) continue;
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { apiVersion: "v1beta" },
+    });
+
+    for (const model of nanoModels) {
+      try {
+        const interaction = await ai.interactions.create(
+          {
+            model,
+            input: `${prompt}, ${aspectRatio === "9:16" ? "vertical 9:16 aspect ratio" : "widescreen 16:9 aspect ratio"}`,
+            response_modalities: ["image"],
+            store: false,
+          },
+          { timeout_ms: 22_000, retries: { strategy: "none" } }
+        );
+        const img = interaction.output_image;
+        if (img?.data) {
+          const mime = img.mime_type || "image/png";
+          return {
+            ok: true,
+            provider: model,
+            dataUrl: `data:${mime};base64,${img.data}`,
+          };
+        }
+      } catch (err: unknown) {
+        const status =
+          typeof err === "object" &&
+          err !== null &&
+          "status" in err &&
+          typeof (err as { status: unknown }).status === "number"
+            ? (err as { status: number }).status
+            : 500;
+        if (status === 429 || status === 401 || status === 403) {
+          markKeyCooldown("gemini_nano_banana", apiKey, 600_000);
+          break;
+        }
+      }
+    }
+  }
+
+  return { ok: false };
+}
+
 async function tryCloudflareWorkersAi(
   prompt: string,
   seed: number,
@@ -122,7 +178,7 @@ async function tryCloudflareWorkersAi(
     return { ok: false };
   }
 
-  const { width, height } = getAspectDimensions(aspectRatio);
+  const { cfWidth, cfHeight } = getAspectDimensions(aspectRatio);
   const accountId = accounts[0];
 
   for (const token of tokens) {
@@ -140,8 +196,8 @@ async function tryCloudflareWorkersAi(
             prompt,
             steps: 6,
             seed,
-            width,
-            height,
+            width: cfWidth,
+            height: cfHeight,
           }),
         },
         25_000
@@ -422,7 +478,7 @@ async function tryHuggingFaceHqImagePool(
   aspectRatio: AspectRatio,
   style: ImageStyle
 ): Promise<{ ok: true; dataUrl: string; provider: string } | { ok: false }> {
-  const { width, height, fluxWidth, fluxHeight } =
+  const { zImageWidth, zImageHeight, fluxWidth, fluxHeight } =
     getAspectDimensions(aspectRatio);
   const tokens = getOrderedKeyPool("hf", process.env.HF_TOKEN);
   const tongyiRes =
@@ -432,15 +488,15 @@ async function tryHuggingFaceHqImagePool(
     name: "hf-z-image-turbo",
     url: "https://mrfakename-z-image-turbo.hf.space",
     ep: "generate_image",
-    payload: [prompt, height, width, 9, seed, false],
-    timeout: 22_000,
+    payload: [prompt, zImageHeight, zImageWidth, 9, seed, false],
+    timeout: 24_000,
   };
   const zImageAlt = {
     name: "hf-z-image-turbo-alt",
     url: "https://laruss5-z-image-turbo.hf.space",
     ep: "generate_image",
-    payload: [prompt, height, width, 9, seed, false],
-    timeout: 22_000,
+    payload: [prompt, zImageHeight, zImageWidth, 9, seed, false],
+    timeout: 24_000,
   };
   const tongyiSpace = {
     name: "hf-tongyi-z-image",
@@ -506,15 +562,59 @@ async function tryPollinationsKeyedPool(
   );
   if (keys.length === 0) return { ok: false };
 
-  const models = style === "realistic" ? ["flux", "zimage"] : ["zimage", "flux"];
+  const paidModels = ["google/gemini-nano-banana-3", "bytedance-seed/seedream-5-5"];
+  const freeGrantModels =
+    style === "ghibli"
+      ? ["tongyi-mai/z-image-turbo", "openmoss/moss-image", "flux"]
+      : ["openmoss/moss-image", "tongyi-mai/z-image-turbo", "flux"];
 
   for (const key of keys) {
     if (isKeyCoolingDown("pollinations", key)) continue;
-    for (const modelName of models) {
+
+    // 1. Optional Nano Banana 3 / Seedream 5.5 if paid Pollen credits are topped up
+    if (!isKeyCoolingDown("pollinations_paid", key)) {
+      for (const paidModel of paidModels) {
+        try {
+          const genUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(
+            prompt
+          )}?width=${width}&height=${height}&model=${encodeURIComponent(paidModel)}&nologo=true&seed=${seed}`;
+          const res = await fetchWithTimeout(
+            genUrl,
+            {
+              headers: {
+                Authorization: `Bearer ${key}`,
+                Accept: "image/*,*/*;q=0.8",
+              },
+            },
+            26_000
+          );
+          const ct = res.headers.get("content-type") ?? "";
+          if (res.ok && ct.startsWith("image/")) {
+            const buf = await res.arrayBuffer();
+            if (buf.byteLength > 10_000) {
+              return {
+                ok: true,
+                provider: paidModel.split("/").pop() || "nano-banana-3",
+                dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
+              };
+            }
+          } else if (res.status === 402) {
+            markKeyCooldown("pollinations_paid", key, 600_000);
+            break;
+          }
+        } catch {
+          markKeyCooldown("pollinations_paid", key, 120_000);
+          break;
+        }
+      }
+    }
+
+    // 2. High-detail 1920x1080 free-grant models: OpenMOSS Moss-Image -> Z-Image-Turbo -> FLUX
+    for (const modelName of freeGrantModels) {
       try {
         const genUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(
           prompt
-        )}?width=${width}&height=${height}&model=${modelName}&nologo=true&enhance=false&seed=${seed}`;
+        )}?width=${width}&height=${height}&model=${encodeURIComponent(modelName)}&nologo=true&seed=${seed}`;
         const res = await fetchWithTimeout(
           genUrl,
           {
@@ -523,7 +623,7 @@ async function tryPollinationsKeyedPool(
               Accept: "image/*,*/*;q=0.8",
             },
           },
-          24_000
+          28_000
         );
         const ct = res.headers.get("content-type") ?? "";
         if (res.ok && ct.startsWith("image/")) {
@@ -531,11 +631,11 @@ async function tryPollinationsKeyedPool(
           if (buf.byteLength > 10_000) {
             return {
               ok: true,
-              provider: `pollinations-${modelName}`,
+              provider: modelName.split("/").pop() || modelName,
               dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
             };
           }
-        } else if (res.status === 402 || res.status === 429) {
+        } else if (res.status === 401 || res.status === 403 || res.status === 429) {
           markKeyCooldown("pollinations", key, 180_000);
           break;
         }
@@ -762,6 +862,16 @@ export async function POST(request: Request) {
       subjectAnchor,
       style
     );
+
+    // 0. Native Google Gemini Nano Banana Pro (when paid GEMINI_API_KEY tier is enabled)
+    const nano = await tryGeminiNanoBananaPool(enforcedPrompt, aspectRatio);
+    if (nano.ok) {
+      return NextResponse.json({
+        status: "done",
+        provider: nano.provider,
+        dataUrl: nano.dataUrl,
+      });
+    }
 
     // 1. Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)
     const cf = await tryCloudflareWorkersAi(enforcedPrompt, seed, aspectRatio);

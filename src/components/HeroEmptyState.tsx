@@ -24,8 +24,8 @@ export function HeroEmptyState({
         <div className="mb-3 inline-flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#12131c]/70 px-3 py-1 text-[11px] font-medium text-[#D0D4DB] backdrop-blur-md sm:mb-4 sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs">
           <GeminiSparkle className="h-3.5 w-3.5 shrink-0" />
           <span>
-            Realistic · Studio Ghibli · Illustration
-            <span className="hidden sm:inline"> · JPG Export</span>
+            Ultra 4K · Realistic · Studio Ghibli · Illustration
+            <span className="hidden sm:inline"> · 4K JPG Export</span>
           </span>
         </div>
 
@@ -39,7 +39,7 @@ export function HeroEmptyState({
 
         <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-[#C4C7C5] drop-shadow-[0_1px_12px_rgba(0,0,0,0.85)] sm:mt-3.5 sm:text-sm">
           Describe any photograph, Studio Ghibli artwork, or modern illustration
-          below — engineered for crisp accuracy and instant high-resolution JPG
+          below — engineered for micro-detail accuracy and true Ultra 4K JPG
           downloads.
         </p>
       </div>

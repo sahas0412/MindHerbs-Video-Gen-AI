@@ -274,7 +274,7 @@ export function ImageStudio() {
         basePrompt.toLowerCase().includes(cleanAnchor.slice(0, 20).toLowerCase())
           ? `${basePrompt}, ${suffix}`
           : `${cleanAnchor}, ${basePrompt}, ${suffix}`
-      ).slice(0, 680);
+      ).slice(0, 780);
 
       const nextPlan: GeneratedImagePlan = {
         ...plan,
@@ -304,7 +304,7 @@ export function ImageStudio() {
       commaIdx !== -1
         ? plan.imagePrompt.slice(commaIdx + 1).trim()
         : IMAGE_STYLES[plan.style].promptSuffix;
-    const nextPrompt = `${cleanAnchor}, ${tail}`.slice(0, 680);
+    const nextPrompt = `${cleanAnchor}, ${tail}`.slice(0, 780);
 
     setPlan((prev) =>
       prev
@@ -329,10 +329,11 @@ export function ImageStudio() {
     try {
       await downloadImageAsJpeg(
         plan.resolvedImageUrl,
-        `${plan.title}-${plan.style}-${plan.seed}`
+        `${plan.title}-${plan.style}-${plan.seed}`,
+        plan.aspectRatio
       );
     } catch {
-      setValidationAlert("Unable to encode JPG download in this browser.");
+      setValidationAlert("Unable to encode Ultra 4K JPG download in this browser.");
     } finally {
       setIsDownloading(false);
     }
@@ -421,7 +422,9 @@ export function ImageStudio() {
                 className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#4285F4] via-[#9B72CB] to-[#10B981] px-6 py-2.5 text-xs font-semibold text-white shadow-lg shadow-[#4285F4]/25 transition-all hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 sm:text-sm"
               >
                 <Download className="h-4 w-4" />
-                <span>{isDownloading ? "Preparing JPG..." : "Download JPG"}</span>
+                <span>
+                  {isDownloading ? "Encoding 4K JPG..." : "Download 4K JPG"}
+                </span>
               </button>
 
               <button

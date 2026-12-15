@@ -45,7 +45,7 @@ export function Header({
               </span>
             </div>
             <span className="mt-0.5 text-[11px] font-medium tracking-wide text-[#9AA0A6]">
-              {APP_VERSION} · Realistic · Ghibli · Illustration
+              {APP_VERSION} · Ultra 4K · Realistic · Ghibli · Illustration
             </span>
           </div>
         </button>

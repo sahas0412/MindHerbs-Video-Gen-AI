@@ -51,7 +51,7 @@ export function StudioSkeleton({
             Crafting your {styleMeta.label} prompt...
           </p>
           <p className="text-xs text-[#9AA0A6]">
-            Optimizing anatomy accuracy, lighting, and sharpness for JPG output
+            Enhancing prompt accuracy, micro-textures, and Ultra 4K JPG clarity
           </p>
         </div>
       </div>

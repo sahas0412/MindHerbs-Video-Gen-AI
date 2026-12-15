@@ -1,5 +1,5 @@
 export const APP_NAME = "MindHerbs AI Image Generator" as const;
-export const APP_VERSION = "v4.0.0" as const;
+export const APP_VERSION = "v4.1.0" as const;
 
 export type ImageStyle = "realistic" | "ghibli" | "illustration";
 
@@ -20,10 +20,10 @@ export const IMAGE_STYLES: Record<ImageStyle, ImageStyleMeta> = {
     id: "realistic",
     label: "Realistic Photo",
     shortLabel: "Realistic",
-    badge: "DSLR Photorealism",
-    description: "True-to-life camera photography with sharp anatomy & lighting",
+    badge: "Ultra 4K Photorealism",
+    description: "True-to-life optical photography with crisp micro-textures & anatomy",
     promptSuffix:
-      "photorealistic DSLR photograph, 35mm f/1.8 prime lens, natural daylight, lifelike skin pores and authentic textures, natural symmetrical eyes and accurate anatomy, crisp optical clarity, realistic shadows and depth of field",
+      "ultra-detailed editorial DSLR photograph, 50mm f/1.8 optical glass, crisp natural volumetric light, intricate surface micro-textures, lifelike skin pores and natural fabric weaves, accurate symmetrical facial features and clean natural hands, rich dynamic range, tack-sharp focal clarity",
     negativePrompt:
       "anime, cartoon, illustration, painting, drawing, sketch, 3d render, cgi, plastic skin, airbrushed, uncanny, deformed hands, extra fingers, missing fingers, fused fingers, mutated limbs, disfigured face, cross-eyed, distorted, blurry, lowres, watermark, text, logo",
   },
@@ -31,10 +31,10 @@ export const IMAGE_STYLES: Record<ImageStyle, ImageStyleMeta> = {
     id: "ghibli",
     label: "Studio Ghibli",
     shortLabel: "Studio Ghibli",
-    badge: "Miyazaki Anime Art",
-    description: "Hand-painted anime film aesthetic with crisp ink & watercolor depth",
+    badge: "Ultra 4K Miyazaki Art",
+    description: "Hand-painted theatrical anime frame with crisp ink & watercolor depth",
     promptSuffix:
-      "authentic Studio Ghibli anime cinema frame, Hayao Miyazaki aesthetic, crisp clean hand-inked outlines, lush gouache and watercolor scenic backgrounds, expressive anime proportions, warm luminous clouds and golden bounce light, clean hands and faces, theatrical Japanese animated film still",
+      "masterwork theatrical Studio Ghibli anime cinema frame, Hayao Miyazaki art direction, crisp fine hand-inked sepia outlines, intricate gouache foliage and billowing painted clouds, expressive accurate character proportions and clean hands, luminous bounce light and film grain warmth, ultra-clean high definition",
     negativePrompt:
       "photorealistic, photograph, 3d render, cgi, ugly, deformed hands, extra fingers, extra limbs, bad anatomy, messy distorted lines, blurry, lowres, muddy colors, flat plain background, watermark, text, signature",
   },
@@ -42,10 +42,10 @@ export const IMAGE_STYLES: Record<ImageStyle, ImageStyleMeta> = {
     id: "illustration",
     label: "Illustration",
     shortLabel: "Illustration",
-    badge: "Modern Concept Art",
-    description: "Editorial digital illustration with refined shapes & rich color harmony",
+    badge: "Ultra 4K Concept Art",
+    description: "High-craft editorial illustration with razor-sharp shapes & color harmony",
     promptSuffix:
-      "high-craft editorial digital concept illustration, clean confident linework and painterly brushwork, harmonious cinematic color grading, subtle glowing rim light, layered foreground and scenic depth, crisp anatomy and accurate proportions, modern artbook centerpiece",
+      "high-craft editorial digital concept illustration, crisp confident linework, intricate layered material detail, harmonious cinema color grading, subtle volumetric rim light, richly textured foreground and atmospheric depth, clean accurate anatomy, collector artbook finish",
     negativePrompt:
       "blurry, muddy textures, messy sketch, deformed hands, extra fingers, mutated anatomy, distorted face, generic clip art, lowres, jpeg artifacts, watermark, text, signature",
   },
@@ -87,6 +87,12 @@ export const ILLUSTRATION_HORDE_MODELS = [
 export function getAspectDimensions(aspectRatio: AspectRatio): {
   width: number;
   height: number;
+  ultra4kWidth: number;
+  ultra4kHeight: number;
+  cfWidth: number;
+  cfHeight: number;
+  zImageWidth: number;
+  zImageHeight: number;
   fluxWidth: number;
   fluxHeight: number;
   hordeWidth: number;
@@ -94,8 +100,14 @@ export function getAspectDimensions(aspectRatio: AspectRatio): {
 } {
   if (aspectRatio === "9:16") {
     return {
-      width: 720,
-      height: 1280,
+      width: 1080,
+      height: 1920,
+      ultra4kWidth: 2160,
+      ultra4kHeight: 3840,
+      cfWidth: 720,
+      cfHeight: 1280,
+      zImageWidth: 810,
+      zImageHeight: 1440,
       fluxWidth: 576,
       fluxHeight: 1024,
       hordeWidth: 512,
@@ -103,8 +115,14 @@ export function getAspectDimensions(aspectRatio: AspectRatio): {
     };
   }
   return {
-    width: 1280,
-    height: 720,
+    width: 1920,
+    height: 1080,
+    ultra4kWidth: 3840,
+    ultra4kHeight: 2160,
+    cfWidth: 1280,
+    cfHeight: 720,
+    zImageWidth: 1440,
+    zImageHeight: 810,
     fluxWidth: 1024,
     fluxHeight: 576,
     hordeWidth: 896,
@@ -138,7 +156,7 @@ export const STARTER_PROMPTS: StarterPrompt[] = [
     style: "realistic",
     aspectRatio: "9:16",
     prompt:
-      "A candid portrait of a young traveler wearing a linen jacket standing near misty coastal cliffs at golden sunrise, natural sunlight on face, wind-swept hair, shallow depth of field",
+      "A candid portrait of a young traveler wearing a woven linen jacket near misty coastal cliffs at golden sunrise, natural sunlight illuminating face and eyes, shallow depth of field",
   },
   {
     label: "Botanical Ghibli Sanctum",
@@ -159,6 +177,6 @@ export const STARTER_PROMPTS: StarterPrompt[] = [
     style: "realistic",
     aspectRatio: "9:16",
     prompt:
-      "An atmospheric photograph of a historic wooden Kyoto tea house alley during gentle evening rain, warm paper lanterns reflecting sharply on wet stone pavement",
+      "An atmospheric photograph of a historic wooden Kyoto tea house alley during gentle evening rain, warm glowing paper lanterns reflecting sharply on wet stone cobblestones",
   },
 ];

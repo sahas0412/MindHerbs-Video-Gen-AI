@@ -74,10 +74,10 @@ export function ImageShowcase({
               <GeminiSparkle className="h-7 w-7 animate-spin" />
               <div className="space-y-1">
                 <p className="text-xs font-medium tracking-wide text-[#E3E3E3] sm:text-sm">
-                  Rendering high-detail {styleMeta.label}...
+                  Rendering Ultra 4K {styleMeta.label}...
                 </p>
                 <p className="text-[11px] text-[#9AA0A6]">
-                  Enforcing prompt accuracy &amp; clean visual detail
+                  Enforcing micro-detail accuracy &amp; razor-sharp textures
                 </p>
               </div>
             </div>
@@ -103,7 +103,7 @@ export function ImageShowcase({
           <div className="pointer-events-none absolute left-4 top-4 z-30">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#0b0c13]/75 px-3 py-1 text-xs font-medium text-[#E3E3E3] backdrop-blur-md">
               <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-              {styleMeta.label} · {aspectRatio}
+              {styleMeta.label} · {aspectRatio === "9:16" ? "2160×3840 4K" : "3840×2160 4K"}
             </span>
           </div>
 
