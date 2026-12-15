@@ -1,10 +1,12 @@
 "use client";
 
+import { APP_NAME } from "@/lib/types";
+
 export function Footer() {
   return (
     <footer className="relative z-10 mt-auto w-full border-t border-white/[0.08] bg-[#0b0c13]/55 backdrop-blur-xl">
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-1.5 px-4 py-4 text-center text-xs text-[#9AA0A6] sm:flex-row sm:px-6 sm:text-left">
-        <p>© 2026 MindHerbs AI Video Generator. All Rights Reserved.</p>
+        <p>© 2026 {APP_NAME}. All Rights Reserved.</p>
         <p>
           Designed &amp; Developed by{" "}
           <a

@@ -2,13 +2,10 @@ import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import {
-  GHIBLI_STYLE_LABEL,
-  GHIBLI_STYLE_PROMPT,
+  IMAGE_STYLES,
   type AspectRatio,
-  type GeneratedStoryResponse,
-  type MotionEffect,
-  type OutputMode,
-  type SceneItem,
+  type GeneratedImagePlan,
+  type ImageStyle,
 } from "@/lib/types";
 import {
   buildPollinationsImageUrl,
@@ -22,88 +19,41 @@ import {
 
 export const maxDuration = 60;
 
-const MOTION_EFFECTS = [
-  "sparkles",
-  "lanterns",
-  "rain",
-  "leaves",
-  "dust",
-] as const;
-
 const requestSchema = z.object({
   prompt: z
     .string()
     .trim()
-    .min(3, "Please enter a story idea of at least 3 characters.")
+    .min(3, "Please describe the image you want to create (at least 3 characters).")
     .max(1000, "Prompt is too long. Please keep it under 1000 characters."),
-  outputMode: z.enum(["video", "images"]).default("video"),
+  style: z.enum(["realistic", "ghibli", "illustration"]).default("realistic"),
   aspectRatio: z.enum(["16:9", "9:16"]).default("16:9"),
 });
 
 const llmOutputSchema = z.object({
   title: z.string().min(1),
-  characterBible: z.string().min(1),
-  scenes: z
-    .array(
-      z.object({
-        sceneNumber: z.number().int(),
-        narration: z.string().min(1),
-        imagePrompt: z.string().min(1),
-        motionEffect: z.enum(MOTION_EFFECTS).default("leaves"),
-      })
-    )
-    .min(1)
-    .max(4),
+  subjectAnchor: z.string().min(1),
+  imagePrompt: z.string().min(1),
 });
 
-const storyboardJsonSchema = {
+const imagePlanJsonSchema = {
   type: "object",
   properties: {
     title: {
       type: "string",
-      description:
-        "A concise 3-to-6 word English title matching the user's exact idea.",
+      description: "A crisp 3-to-6 word English title reflecting the image.",
     },
-    characterBible: {
+    subjectAnchor: {
       type: "string",
       description:
-        "Concise visual appearance anchor preserving EVERY subject, color, prop, and detail requested by the user (10-22 words).",
+        "Exact visual anchor (10-22 words) locking every subject, outfit, color, age, and prop from the user request.",
     },
-    scenes: {
-      type: "array",
-      minItems: 1,
-      maxItems: 1,
+    imagePrompt: {
+      type: "string",
       description:
-        "Exactly 1 unified, ultra-detailed centerpiece scene faithful 100% to the user prompt.",
-      items: {
-        type: "object",
-        properties: {
-          sceneNumber: {
-            type: "integer",
-            description: "Scene index, always 1.",
-          },
-          narration: {
-            type: "string",
-            description:
-              "One vivid, natural English narration sentence (10-18 words) describing this exact scene.",
-          },
-          imagePrompt: {
-            type: "string",
-            description:
-              "Rich 25-to-50 word visual & physical-motion prompt preserving EVERY object, creature, action, clothing, camera framing, and atmosphere described by the user, with dynamic motion verbs for animation.",
-          },
-          motionEffect: {
-            type: "string",
-            enum: ["sparkles", "lanterns", "rain", "leaves", "dust"],
-            description:
-              "Best Ghibli atmospheric particle layer matching the scene.",
-          },
-        },
-        required: ["sceneNumber", "narration", "imagePrompt", "motionEffect"],
-      },
+        "Clear 32-to-58 word visual scene description preserving 100% of every entity, pose, count, setting, lighting, and camera framing requested by the user.",
     },
   },
-  required: ["title", "characterBible", "scenes"],
+  required: ["title", "subjectAnchor", "imagePrompt"],
 };
 
 const GEMINI_STORY_MODELS = [
@@ -112,44 +62,63 @@ const GEMINI_STORY_MODELS = [
   "gemini-3.1-flash-lite",
 ];
 
-function buildConsistentGhibliPrompt(
-  characterBible: string,
-  sceneActionPrompt: string
+function buildConsistentStyledPrompt(
+  subjectAnchor: string,
+  craftedPrompt: string,
+  style: ImageStyle
 ): string {
-  const cleanBible = characterBible.replace(/\s+/g, " ").trim();
-  let cleanAction = sceneActionPrompt.replace(/\s+/g, " ").trim();
+  const cleanAnchor = subjectAnchor.replace(/\s+/g, " ").trim();
+  let cleanBody = craftedPrompt.replace(/\s+/g, " ").trim();
 
-  // Avoid duplicating the bible if the LLM already started with it verbatim
-  if (cleanAction.toLowerCase().startsWith(cleanBible.slice(0, 24).toLowerCase())) {
-    cleanAction = cleanAction.slice(cleanBible.length).replace(/^[,.\s]+/, "");
+  if (
+    cleanAnchor &&
+    cleanBody.toLowerCase().startsWith(cleanAnchor.slice(0, 20).toLowerCase())
+  ) {
+    cleanBody = cleanBody.slice(cleanAnchor.length).replace(/^[,.\s]+/, "");
   }
 
-  return `${cleanBible}, ${cleanAction}, ${GHIBLI_STYLE_PROMPT}`.slice(0, 560);
+  const suffix = IMAGE_STYLES[style].promptSuffix;
+  const combined = cleanAnchor
+    ? `${cleanAnchor}, ${cleanBody}, ${suffix}`
+    : `${cleanBody}, ${suffix}`;
+
+  return combined.slice(0, 680);
 }
 
 function buildSystemInstruction(
-  aspectRatio: AspectRatio,
-  outputMode: OutputMode
+  style: ImageStyle,
+  aspectRatio: AspectRatio
 ): string {
   const framing =
     aspectRatio === "9:16"
       ? "vertical 9:16 portrait composition"
-      : "wide 16:9 widescreen cinematic framing";
+      : "wide 16:9 widescreen composition";
 
-  const motionRule =
-    outputMode === "video"
-      ? "Include explicit physical animation & camera action (characters actively moving, hair/clothes blowing in the wind, ambient foliage/water/clouds moving, smooth cinematic camera drift)."
-      : "Focus on rich, crystal-clear visual composition, sharp silhouettes, clean anatomy, atmospheric lighting, and hand-painted Studio Ghibli background depth.";
+  const styleDirection =
+    style === "realistic"
+      ? [
+          "STYLE TARGET: Realistic DSLR Photography.",
+          "- Describe real optical camera framing (e.g., 35mm or 85mm f/1.8 lens), natural lighting, authentic skin/fabric/surface textures, and natural symmetrical anatomy with clean fingers/hands.",
+          "- AVOID anime words, CGI/3D buzzwords, or spam words like '8k masterpiece hyperrealistic' which cause plastic skin and distorted limbs.",
+        ].join("\n")
+      : style === "ghibli"
+        ? [
+            "STYLE TARGET: Authentic Studio Ghibli Anime Film Art.",
+            "- Describe clean hand-inked anime character silhouettes, expressive gentle faces, accurate anatomy, lush gouache watercolor foliage/skies, and warm sunlight glow.",
+            "- AVOID photorealism or 3D CGI terms.",
+          ].join("\n")
+        : [
+            "STYLE TARGET: High-Craft Editorial Concept Illustration.",
+            "- Describe confident graphic/painterly composition, clean anatomical proportions, cohesive color harmony, subtle luminous rim lighting, and richly layered atmospheric depth.",
+          ].join("\n");
 
   return [
-    "You are a master Studio Ghibli film director and visual prompt engineer.",
-    "STRICT FIDELITY & SINGLE-MASTERPIECE RULES:",
-    "1. Preserve EVERY exact subject, creature, outfit, color, prop, mood, and setting mentioned in the user prompt. NEVER swap or invent unrelated characters or objects.",
-    "2. Create `characterBible`: a concise visual anchor locking the exact appearance of the main subject(s) in the user's request.",
-    `3. Write EXACTLY 1 unified centerpiece scene (\`scenes\` array with 1 item, sceneNumber=1) tailored to ${framing}.`,
-    `4. ${motionRule}`,
-    "5. `narration` must be 1 natural, expressive English sentence (10-18 words) describing the scene.",
-    "6. Output strict JSON matching { title, characterBible, scenes: [{ sceneNumber, narration, imagePrompt, motionEffect }] }.",
+    "You are an expert visual prompt architect for MindHerbs AI Image Generator.",
+    styleDirection,
+    "STRICT FIDELITY & ANTI-DISTORTION RULES:",
+    "1. Preserve EVERY exact subject, creature, clothing, color, count, pose, emotion, prop, and location in the user's prompt. NEVER invent unrelated people or objects.",
+    `2. Compose clearly for ${framing}, placing subjects naturally with crisp clarity and unobstructed proportions.`,
+    "3. Output strict JSON matching { title, subjectAnchor, imagePrompt }.",
   ].join("\n");
 }
 
@@ -167,7 +136,7 @@ function extractJsonObject(raw: string): unknown {
   }
 }
 
-async function tryGeminiStoryPool(
+async function tryGeminiPlanPool(
   systemInstruction: string,
   userPrompt: string
 ): Promise<{
@@ -194,7 +163,7 @@ async function tryGeminiStoryPool(
             response_format: {
               type: "text",
               mime_type: "application/json",
-              schema: storyboardJsonSchema,
+              schema: imagePlanJsonSchema,
             },
           },
           {
@@ -229,7 +198,7 @@ async function tryGeminiStoryPool(
   return null;
 }
 
-async function tryOpenAiCompatibleStoryPool(
+async function tryOpenAiCompatiblePlanPool(
   provider: "groq" | "openrouter",
   endpoint: string,
   model: string,
@@ -250,8 +219,8 @@ async function tryOpenAiCompatibleStoryPool(
         Authorization: `Bearer ${apiKey}`,
       };
       if (provider === "openrouter") {
-        headers["HTTP-Referer"] = "https://mindherbs-ai-video.vercel.app";
-        headers["X-Title"] = "MindHerbs AI Video Generator";
+        headers["HTTP-Referer"] = "https://mindherbs-ai-image.vercel.app";
+        headers["X-Title"] = "MindHerbs AI Image Generator";
       }
 
       const res = await fetchWithTimeout(
@@ -266,10 +235,10 @@ async function tryOpenAiCompatibleStoryPool(
               { role: "system", content: systemInstruction },
               {
                 role: "user",
-                content: `${userPrompt}\n\nRespond ONLY with valid JSON containing title, characterBible, and 4 scenes.`,
+                content: `${userPrompt}\n\nRespond ONLY with valid JSON containing title, subjectAnchor, and imagePrompt.`,
               },
             ],
-            temperature: 0.7,
+            temperature: 0.55,
           }),
         },
         12_000
@@ -300,22 +269,17 @@ async function tryOpenAiCompatibleStoryPool(
   return null;
 }
 
-function buildLocalGhibliFallback(
+function buildLocalStyledFallback(
   userIdea: string,
-  outputMode: OutputMode,
+  style: ImageStyle,
   aspectRatio: AspectRatio
 ): z.infer<typeof llmOutputSchema> {
   const cleanIdea = userIdea.replace(/\s+/g, " ").trim();
-  const shortSubject = cleanIdea.slice(0, 140);
   const framing =
-    aspectRatio === "9:16" ? "vertical 9:16 portrait framing" : "wide 16:9 cinematic framing";
+    aspectRatio === "9:16"
+      ? "vertical 9:16 portrait composition"
+      : "wide 16:9 scenic framing";
 
-  const motionSuffix =
-    outputMode === "video"
-      ? "smooth lively movement, gentle wind swaying hair and foliage, drifting clouds, fluid camera motion"
-      : "crisp hand-painted detail, expressive character anatomy, golden sunlight, lush background depth";
-
-  const characterBible = shortSubject;
   const titleWords = cleanIdea
     .replace(/[^a-zA-Z0-9\s]/g, " ")
     .trim()
@@ -324,21 +288,17 @@ function buildLocalGhibliFallback(
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
     .join(" ");
 
+  const styleHint =
+    style === "realistic"
+      ? "balanced natural lighting, crisp 50mm photography clarity"
+      : style === "ghibli"
+        ? "warm sunlit bounce light, lush hand-painted anime scenery"
+        : "rich harmonious colors, crisp editorial illustration detail";
+
   return {
-    title: titleWords || "Studio Ghibli Creation",
-    characterBible,
-    scenes: [
-      {
-        sceneNumber: 1,
-        narration: `A magical Studio Ghibli scene unfolds featuring ${cleanIdea.slice(0, 95)}.`,
-        imagePrompt: `${cleanIdea}, ${motionSuffix}, ${framing}`,
-        motionEffect: /rain|storm|water|ocean/i.test(cleanIdea)
-          ? "rain"
-          : /lantern|night|fire|moon|star/i.test(cleanIdea)
-            ? "lanterns"
-            : "leaves",
-      },
-    ],
+    title: titleWords || `MindHerbs ${IMAGE_STYLES[style].label}`,
+    subjectAnchor: cleanIdea.slice(0, 150),
+    imagePrompt: `${cleanIdea}, ${styleHint}, ${framing}`,
   };
 }
 
@@ -349,7 +309,7 @@ export async function POST(request: Request) {
       body = await request.json();
     } catch {
       return NextResponse.json(
-        { error: "Please provide a valid story prompt." },
+        { error: "Please provide a valid image prompt." },
         { status: 400 }
       );
     }
@@ -357,24 +317,24 @@ export async function POST(request: Request) {
     const parsedRequest = requestSchema.safeParse(body);
     if (!parsedRequest.success) {
       const firstIssue =
-        parsedRequest.error.issues[0]?.message ?? "Please enter a story idea.";
+        parsedRequest.error.issues[0]?.message ??
+        "Please describe the image you want to create.";
       return NextResponse.json({ error: firstIssue }, { status: 400 });
     }
 
-    const { prompt, outputMode, aspectRatio } = parsedRequest.data;
-    const systemInstruction = buildSystemInstruction(aspectRatio, outputMode);
+    const { prompt, style, aspectRatio } = parsedRequest.data;
+    const systemInstruction = buildSystemInstruction(style, aspectRatio);
     const userPrompt = [
-      `User request (preserve every detail faithfully): "${prompt}"`,
-      `Output type: ${outputMode === "video" ? "1 Animated Studio Ghibli Video" : "1 High-Detail Studio Ghibli Illustration"}`,
-      `Target aesthetic: Studio Ghibli Anime (${aspectRatio})`,
-      "Return clean JSON matching the schema with title, characterBible, and 1 scene.",
+      `User image description (preserve every detail faithfully): "${prompt}"`,
+      `Selected art style: ${IMAGE_STYLES[style].label}`,
+      `Aspect ratio: ${aspectRatio}`,
+      "Return clean JSON matching { title, subjectAnchor, imagePrompt }.",
     ].join("\n");
 
-    // Zero-error multi-provider waterfall: Gemini -> Groq -> OpenRouter -> Local Template
-    let result = await tryGeminiStoryPool(systemInstruction, userPrompt);
+    let result = await tryGeminiPlanPool(systemInstruction, userPrompt);
 
     if (!result) {
-      result = await tryOpenAiCompatibleStoryPool(
+      result = await tryOpenAiCompatiblePlanPool(
         "groq",
         "https://api.groq.com/openai/v1/chat/completions",
         "llama-3.3-70b-versatile",
@@ -385,7 +345,7 @@ export async function POST(request: Request) {
     }
 
     if (!result) {
-      result = await tryOpenAiCompatibleStoryPool(
+      result = await tryOpenAiCompatiblePlanPool(
         "openrouter",
         "https://openrouter.ai/api/v1/chat/completions",
         "meta-llama/llama-3.3-70b-instruct:free",
@@ -395,44 +355,27 @@ export async function POST(request: Request) {
       );
     }
 
-    const finalStory = result
+    const finalPlan = result
       ? result.data
-      : buildLocalGhibliFallback(prompt, outputMode, aspectRatio);
-    const modelUsed = result ? result.modelUsed : "ghibli-local-director";
+      : buildLocalStyledFallback(prompt, style, aspectRatio);
+    const modelUsed = result ? result.modelUsed : `local-${style}-architect`;
 
-    const characterSeed = createRandomSeed();
-    const characterBible = finalStory.characterBible.trim();
+    const seed = createRandomSeed();
+    const subjectAnchor = finalPlan.subjectAnchor.trim();
+    const imagePrompt = buildConsistentStyledPrompt(
+      subjectAnchor,
+      finalPlan.imagePrompt,
+      style
+    );
 
-    const scenes: SceneItem[] = finalStory.scenes
-      .slice(0, 1)
-      .map((scene) => {
-        const fullPrompt = buildConsistentGhibliPrompt(
-          characterBible,
-          scene.imagePrompt
-        );
-
-        return {
-          sceneNumber: 1,
-          narration: scene.narration.trim(),
-          imagePrompt: fullPrompt,
-          motionEffect: scene.motionEffect as MotionEffect,
-          seed: characterSeed,
-          imageUrl: buildPollinationsImageUrl(
-            fullPrompt,
-            characterSeed,
-            aspectRatio
-          ),
-        };
-      });
-
-    const responsePayload: GeneratedStoryResponse = {
-      title: finalStory.title.trim(),
-      style: GHIBLI_STYLE_LABEL,
-      outputMode: outputMode as OutputMode,
-      aspectRatio: aspectRatio as AspectRatio,
-      characterBible,
-      characterSeed,
-      scenes,
+    const responsePayload: GeneratedImagePlan = {
+      title: finalPlan.title.trim(),
+      style,
+      aspectRatio,
+      subjectAnchor,
+      imagePrompt,
+      seed,
+      fallbackUrl: buildPollinationsImageUrl(imagePrompt, seed, aspectRatio),
       modelUsed,
     };
 
@@ -440,34 +383,29 @@ export async function POST(request: Request) {
   } catch (err) {
     console.warn("[/api/generate] Falling back to local template:", err);
 
-    const fallbackSeed = createRandomSeed();
-    const fallback = buildLocalGhibliFallback("Studio Ghibli scenic meadow", "video", "16:9");
-    const scenes: SceneItem[] = fallback.scenes.map((scene, idx) => {
-      const fullPrompt = buildConsistentGhibliPrompt(
-        fallback.characterBible,
-        scene.imagePrompt
-      );
-      return {
-        sceneNumber: idx + 1,
-        narration: scene.narration,
-        imagePrompt: fullPrompt,
-        motionEffect: scene.motionEffect,
-        seed: fallbackSeed,
-        imageUrl: buildPollinationsImageUrl(fullPrompt, fallbackSeed, "16:9"),
-      };
-    });
+    const seed = createRandomSeed();
+    const fallback = buildLocalStyledFallback(
+      "Sunlit coastal hills overlooking peaceful sea",
+      "realistic",
+      "16:9"
+    );
+    const imagePrompt = buildConsistentStyledPrompt(
+      fallback.subjectAnchor,
+      fallback.imagePrompt,
+      "realistic"
+    );
 
     return NextResponse.json(
       {
         title: fallback.title,
-        style: GHIBLI_STYLE_LABEL,
-        outputMode: "video",
+        style: "realistic",
         aspectRatio: "16:9",
-        characterBible: fallback.characterBible,
-        characterSeed: fallbackSeed,
-        scenes,
-        modelUsed: "ghibli-local-director",
-      } satisfies GeneratedStoryResponse,
+        subjectAnchor: fallback.subjectAnchor,
+        imagePrompt,
+        seed,
+        fallbackUrl: buildPollinationsImageUrl(imagePrompt, seed, "16:9"),
+        modelUsed: "local-realistic-architect",
+      } satisfies GeneratedImagePlan,
       { status: 200 }
     );
   }

@@ -8,7 +8,6 @@
   --color-muted: #9aa0a6;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-subtitle: var(--font-outfit), var(--font-jakarta), ui-sans-serif, sans-serif;
 }
 
 :root {
@@ -31,10 +30,6 @@ body {
   color: transparent;
 }
 
-.gemini-gradient-border {
-  position: relative;
-}
-
 .gemini-focus-glow:focus-within {
   box-shadow:
     0 0 0 1px rgba(155, 114, 203, 0.45),
@@ -55,7 +50,7 @@ body {
 .ai-shimmer {
   position: relative;
   overflow: hidden;
-  background-color: #1e1f20;
+  background-color: #161720;
 }
 
 .ai-shimmer::after {
@@ -65,69 +60,12 @@ body {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(66, 133, 244, 0.1) 28%,
-    rgba(155, 114, 203, 0.14) 50%,
-    rgba(16, 185, 129, 0.1) 72%,
+    rgba(66, 133, 244, 0.12) 28%,
+    rgba(155, 114, 203, 0.16) 50%,
+    rgba(16, 185, 129, 0.12) 72%,
     transparent 100%
   );
   animation: aiShimmer 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-/* Smooth Ken Burns Motion Variants */
-@keyframes kenBurnsZoomIn {
-  0% {
-    transform: scale(1) translate3d(0%, 0%, 0);
-  }
-  100% {
-    transform: scale(1.12) translate3d(-1.5%, -1%, 0);
-  }
-}
-
-@keyframes kenBurnsZoomOut {
-  0% {
-    transform: scale(1.13) translate3d(1.5%, 1%, 0);
-  }
-  100% {
-    transform: scale(1.01) translate3d(-1%, -0.5%, 0);
-  }
-}
-
-@keyframes kenBurnsPanRight {
-  0% {
-    transform: scale(1.1) translate3d(-2.5%, 0.5%, 0);
-  }
-  100% {
-    transform: scale(1.13) translate3d(2.5%, -1%, 0);
-  }
-}
-
-@keyframes kenBurnsPanLeft {
-  0% {
-    transform: scale(1.1) translate3d(2.5%, -0.5%, 0);
-  }
-  100% {
-    transform: scale(1.14) translate3d(-2.5%, 1%, 0);
-  }
-}
-
-.animate-kb-0 {
-  animation: kenBurnsZoomIn 9s ease-in-out forwards;
-}
-
-.animate-kb-1 {
-  animation: kenBurnsPanRight 9s ease-in-out forwards;
-}
-
-.animate-kb-2 {
-  animation: kenBurnsZoomOut 9s ease-in-out forwards;
-}
-
-.animate-kb-3 {
-  animation: kenBurnsPanLeft 9s ease-in-out forwards;
-}
-
-.kb-paused {
-  animation-play-state: paused !important;
 }
 
 /* Subtle Gemini Studio Entrance */

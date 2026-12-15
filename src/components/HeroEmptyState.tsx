@@ -1,7 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { STARTER_PROMPTS, type StarterPrompt } from "@/lib/types";
+import {
+  IMAGE_STYLES,
+  STARTER_PROMPTS,
+  type StarterPrompt,
+} from "@/lib/types";
 import { GeminiSparkle } from "@/components/GeminiSparkle";
 import { ArrowUpRight } from "lucide-react";
 
@@ -20,23 +24,23 @@ export function HeroEmptyState({
         <div className="mb-3 inline-flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#12131c]/70 px-3 py-1 text-[11px] font-medium text-[#D0D4DB] backdrop-blur-md sm:mb-4 sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs">
           <GeminiSparkle className="h-3.5 w-3.5 shrink-0" />
           <span>
-            Studio Ghibli Edition · 16:9 &amp; 9:16
-            <span className="hidden sm:inline"> · AI Video &amp; Photo</span>
+            Realistic · Studio Ghibli · Illustration
+            <span className="hidden sm:inline"> · JPG Export</span>
           </span>
         </div>
 
         <h1 className="font-display max-w-full break-words text-[26px] leading-[1.15] font-semibold tracking-tight text-white drop-shadow-[0_2px_18px_rgba(0,0,0,0.85)] sm:text-5xl sm:leading-[1.12]">
           Create{" "}
           <span className="gemini-gradient-text font-semibold">
-            Ghibli animations
+            stunning AI images
           </span>{" "}
           in seconds
         </h1>
 
         <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-[#C4C7C5] drop-shadow-[0_1px_12px_rgba(0,0,0,0.85)] sm:mt-3.5 sm:text-sm">
-          Describe any scene or story below, pick 16:9 widescreen or 9:16 Reels
-          format, and MindHerbs creates one high-detail Studio Ghibli animated
-          video or crisp illustration — with optional narration and subtitles.
+          Describe any photograph, Studio Ghibli artwork, or modern illustration
+          below — engineered for crisp accuracy and instant high-resolution JPG
+          downloads.
         </p>
       </div>
 
@@ -53,6 +57,9 @@ export function HeroEmptyState({
           >
             <GeminiSparkle className="h-3.5 w-3.5 shrink-0 opacity-85 transition-opacity group-hover:opacity-100" />
             <span className="truncate">{starter.label}</span>
+            <span className="hidden rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] text-[#C4C7C5] sm:inline">
+              {IMAGE_STYLES[starter.style].shortLabel}
+            </span>
             <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#9AA0A6] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white" />
           </button>
         ))}

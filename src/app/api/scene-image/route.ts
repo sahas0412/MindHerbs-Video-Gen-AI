@@ -2,9 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   ANIME_HORDE_MODELS,
-  GHIBLI_STYLE_PROMPT,
+  ILLUSTRATION_HORDE_MODELS,
+  IMAGE_STYLES,
+  REALISTIC_HORDE_MODELS,
   getAspectDimensions,
   type AspectRatio,
+  type ImageStyle,
 } from "@/lib/types";
 import {
   fetchWithTimeout,
@@ -20,9 +23,10 @@ export const maxDuration = 60;
 const AI_HORDE_ENDPOINT = "https://aihorde.net/api/v2";
 
 const postSchema = z.object({
-  imageUrl: z.string().url().optional(),
-  prompt: z.string().min(1).max(1200),
-  characterBible: z.string().max(400).optional(),
+  fallbackUrl: z.string().url().optional(),
+  prompt: z.string().min(1).max(1400),
+  subjectAnchor: z.string().max(400).optional(),
+  style: z.enum(["realistic", "ghibli", "illustration"]).default("realistic"),
   seed: z.number().int().positive().optional(),
   aspectRatio: z.enum(["16:9", "9:16"]).default("16:9"),
 });
@@ -46,26 +50,35 @@ async function acquireHordeSubmitSlot(): Promise<void> {
   release();
 }
 
-function buildEnforcedGhibliPrompt(
+function buildEnforcedStyledPrompt(
   prompt: string,
-  characterBible?: string
+  subjectAnchor: string | undefined,
+  style: ImageStyle
 ): string {
   const cleanPrompt = prompt.replace(/\s+/g, " ").trim();
-  const cleanBible = characterBible?.replace(/\s+/g, " ").trim() ?? "";
+  const cleanAnchor = subjectAnchor?.replace(/\s+/g, " ").trim() ?? "";
+  const styleMeta = IMAGE_STYLES[style];
 
   let assembled = cleanPrompt;
   if (
-    cleanBible &&
-    !cleanPrompt.toLowerCase().includes(cleanBible.slice(0, 24).toLowerCase())
+    cleanAnchor &&
+    !cleanPrompt.toLowerCase().includes(cleanAnchor.slice(0, 20).toLowerCase())
   ) {
-    assembled = `${cleanBible}, ${cleanPrompt}`;
+    assembled = `${cleanAnchor}, ${cleanPrompt}`;
   }
 
-  if (!assembled.toLowerCase().includes("studio ghibli")) {
-    assembled = `${assembled}, ${GHIBLI_STYLE_PROMPT}`;
+  const checkKeyword =
+    style === "realistic"
+      ? "photorealistic"
+      : style === "ghibli"
+        ? "studio ghibli"
+        : "illustration";
+
+  if (!assembled.toLowerCase().includes(checkKeyword)) {
+    assembled = `${assembled}, ${styleMeta.promptSuffix}`;
   }
 
-  return assembled.slice(0, 560);
+  return assembled.slice(0, 680);
 }
 
 function isAllowedProxyUrl(urlString: string): boolean {
@@ -113,6 +126,7 @@ async function tryCloudflareWorkersAi(
   const accountId = accounts[0];
 
   for (const token of tokens) {
+    if (isKeyCoolingDown("cf_token", token)) continue;
     try {
       const res = await fetchWithTimeout(
         `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
@@ -124,7 +138,7 @@ async function tryCloudflareWorkersAi(
           },
           body: JSON.stringify({
             prompt,
-            steps: 4,
+            steps: 6,
             seed,
             width,
             height,
@@ -143,7 +157,7 @@ async function tryCloudflareWorkersAi(
       const contentType = res.headers.get("content-type") ?? "";
       if (contentType.startsWith("image/")) {
         const buf = await res.arrayBuffer();
-        if (buf.byteLength > 2000) {
+        if (buf.byteLength > 4000) {
           return {
             ok: true,
             dataUrl: `data:${contentType};base64,${Buffer.from(buf).toString("base64")}`,
@@ -153,7 +167,6 @@ async function tryCloudflareWorkersAi(
 
       const data = (await res.json()) as {
         result?: { image?: string };
-        success?: boolean;
       };
       if (data.result?.image) {
         return {
@@ -179,54 +192,62 @@ async function tryFalImagePool(
   const imageSize = aspectRatio === "9:16" ? "portrait_16_9" : "landscape_16_9";
 
   for (const key of keys) {
-    try {
-      const res = await fetchWithTimeout(
-        "https://fal.run/fal-ai/flux/schnell",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Key ${key}`,
-            "Content-Type": "application/json",
+    if (isKeyCoolingDown("fal", key)) continue;
+    for (const [endpoint, label, steps] of [
+      ["https://fal.run/fal-ai/flux/dev", "fal-flux-dev", 28],
+      ["https://fal.run/fal-ai/flux/schnell", "fal-flux-schnell", 4],
+    ] as const) {
+      try {
+        const res = await fetchWithTimeout(
+          endpoint,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Key ${key}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              prompt,
+              image_size: imageSize,
+              num_inference_steps: steps,
+              guidance_scale: 3.5,
+              seed,
+            }),
           },
-          body: JSON.stringify({
-            prompt,
-            image_size: imageSize,
-            num_inference_steps: 4,
-            seed,
-          }),
-        },
-        20_000
-      );
+          28_000
+        );
 
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 402 || res.status === 429) {
-          markKeyCooldown("fal", key, 300_000);
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 402 || res.status === 429) {
+            markKeyCooldown("fal", key, 300_000);
+            break;
+          }
+          continue;
         }
-        continue;
-      }
 
-      const data = (await res.json()) as {
-        images?: Array<{ url?: string; content_type?: string }>;
-      };
-      const imgUrl = data.images?.[0]?.url;
-      if (!imgUrl) continue;
-
-      const imgRes = await fetchWithTimeout(imgUrl, {}, 12_000);
-      if (!imgRes.ok) continue;
-      const buf = await imgRes.arrayBuffer();
-      const ct =
-        imgRes.headers.get("content-type") ??
-        data.images?.[0]?.content_type ??
-        "image/jpeg";
-      if (buf.byteLength > 2000) {
-        return {
-          ok: true,
-          provider: "fal-flux-schnell",
-          dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
+        const data = (await res.json()) as {
+          images?: Array<{ url?: string; content_type?: string }>;
         };
+        const imgUrl = data.images?.[0]?.url;
+        if (!imgUrl) continue;
+
+        const imgRes = await fetchWithTimeout(imgUrl, {}, 12_000);
+        if (!imgRes.ok) continue;
+        const buf = await imgRes.arrayBuffer();
+        const ct =
+          imgRes.headers.get("content-type") ??
+          data.images?.[0]?.content_type ??
+          "image/jpeg";
+        if (buf.byteLength > 4000) {
+          return {
+            ok: true,
+            provider: label,
+            dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
+          };
+        }
+      } catch {
+        markKeyCooldown("fal", key, 60_000);
       }
-    } catch {
-      markKeyCooldown("fal", key, 60_000);
     }
   }
 
@@ -243,62 +264,69 @@ async function trySiliconFlowImagePool(
   const imageSize = aspectRatio === "9:16" ? "720x1280" : "1280x720";
 
   for (const key of keys) {
-    try {
-      const res = await fetchWithTimeout(
-        "https://api.siliconflow.com/v1/images/generations",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${key}`,
-            "Content-Type": "application/json",
+    if (isKeyCoolingDown("siliconflow", key)) continue;
+    for (const [model, steps] of [
+      ["black-forest-labs/FLUX.1-dev", 24],
+      ["black-forest-labs/FLUX.1-schnell", 4],
+    ] as const) {
+      try {
+        const res = await fetchWithTimeout(
+          "https://api.siliconflow.com/v1/images/generations",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${key}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model,
+              prompt,
+              image_size: imageSize,
+              num_inference_steps: steps,
+              seed,
+            }),
           },
-          body: JSON.stringify({
-            model: "black-forest-labs/FLUX.1-schnell",
-            prompt,
-            image_size: imageSize,
-            num_inference_steps: 4,
-            seed,
-          }),
-        },
-        20_000
-      );
+          24_000
+        );
 
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 402 || res.status === 429) {
-          markKeyCooldown("siliconflow", key, 300_000);
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 402 || res.status === 429) {
+            markKeyCooldown("siliconflow", key, 300_000);
+            break;
+          }
+          continue;
         }
-        continue;
-      }
 
-      const data = (await res.json()) as {
-        images?: Array<{ url?: string }>;
-        data?: Array<{ url?: string; b64_json?: string }>;
-      };
-      const b64 = data.data?.[0]?.b64_json;
-      if (b64) {
-        return {
-          ok: true,
-          provider: "siliconflow-flux",
-          dataUrl: `data:image/png;base64,${b64}`,
+        const data = (await res.json()) as {
+          images?: Array<{ url?: string }>;
+          data?: Array<{ url?: string; b64_json?: string }>;
         };
-      }
-      const imgUrl = data.images?.[0]?.url ?? data.data?.[0]?.url;
-      if (imgUrl) {
-        const imgRes = await fetchWithTimeout(imgUrl, {}, 12_000);
-        if (imgRes.ok) {
-          const buf = await imgRes.arrayBuffer();
-          const ct = imgRes.headers.get("content-type") ?? "image/jpeg";
-          if (buf.byteLength > 2000) {
-            return {
-              ok: true,
-              provider: "siliconflow-flux",
-              dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
-            };
+        const b64 = data.data?.[0]?.b64_json;
+        if (b64) {
+          return {
+            ok: true,
+            provider: "siliconflow-flux",
+            dataUrl: `data:image/png;base64,${b64}`,
+          };
+        }
+        const imgUrl = data.images?.[0]?.url ?? data.data?.[0]?.url;
+        if (imgUrl) {
+          const imgRes = await fetchWithTimeout(imgUrl, {}, 12_000);
+          if (imgRes.ok) {
+            const buf = await imgRes.arrayBuffer();
+            const ct = imgRes.headers.get("content-type") ?? "image/jpeg";
+            if (buf.byteLength > 4000) {
+              return {
+                ok: true,
+                provider: "siliconflow-flux",
+                dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
+              };
+            }
           }
         }
+      } catch {
+        markKeyCooldown("siliconflow", key, 60_000);
       }
-    } catch {
-      markKeyCooldown("siliconflow", key, 60_000);
     }
   }
 
@@ -311,7 +339,7 @@ async function runGradioImageSpace(
   endpoint: string,
   data: unknown[],
   token: string | null,
-  timeoutMs = 26_000
+  timeoutMs = 30_000
 ): Promise<
   | { ok: true; dataUrl: string; provider: string }
   | { ok: false; quotaExceeded?: boolean }
@@ -374,7 +402,7 @@ async function runGradioImageSpace(
 
     const buf = await imgRes.arrayBuffer();
     const imgCt = imgRes.headers.get("content-type") ?? "image/png";
-    if (buf.byteLength > 4000) {
+    if (buf.byteLength > 8000) {
       return {
         ok: true,
         provider: spaceName,
@@ -391,57 +419,61 @@ async function runGradioImageSpace(
 async function tryHuggingFaceHqImagePool(
   prompt: string,
   seed: number,
-  aspectRatio: AspectRatio
+  aspectRatio: AspectRatio,
+  style: ImageStyle
 ): Promise<{ ok: true; dataUrl: string; provider: string } | { ok: false }> {
-  const { width, height } = getAspectDimensions(aspectRatio);
+  const { width, height, fluxWidth, fluxHeight } =
+    getAspectDimensions(aspectRatio);
   const tokens = getOrderedKeyPool("hf", process.env.HF_TOKEN);
-  const fluxW = aspectRatio === "9:16" ? 576 : 1024;
-  const fluxH = aspectRatio === "9:16" ? 1024 : 576;
   const tongyiRes =
     aspectRatio === "9:16" ? "720x1280 ( 9:16 )" : "1280x720 ( 16:9 )";
+
+  const zImagePrimary = {
+    name: "hf-z-image-turbo",
+    url: "https://mrfakename-z-image-turbo.hf.space",
+    ep: "generate_image",
+    payload: [prompt, height, width, 9, seed, false],
+    timeout: 22_000,
+  };
+  const zImageAlt = {
+    name: "hf-z-image-turbo-alt",
+    url: "https://laruss5-z-image-turbo.hf.space",
+    ep: "generate_image",
+    payload: [prompt, height, width, 9, seed, false],
+    timeout: 22_000,
+  };
+  const tongyiSpace = {
+    name: "hf-tongyi-z-image",
+    url: "https://tongyi-mai-z-image-turbo.hf.space",
+    ep: "generate",
+    payload: [prompt, tongyiRes, seed, 8, 3, false, []],
+    timeout: 24_000,
+  };
+  const kreaDevSpace = {
+    name: "hf-flux-1-krea-dev",
+    url: "https://black-forest-labs-flux-1-krea-dev.hf.space",
+    ep: "infer",
+    payload: [prompt, seed, false, fluxWidth, fluxHeight, 4.5, 26],
+    timeout: 36_000,
+  };
+  const fluxDevSpace = {
+    name: "hf-flux-1-dev",
+    url: "https://black-forest-labs-flux-1-dev.hf.space",
+    ep: "infer",
+    payload: [prompt, seed, false, fluxWidth, fluxHeight, 3.5, 26],
+    timeout: 32_000,
+  };
+
+  // Prioritize Krea-dev + Z-Image-Turbo for photorealism; Z-Image-Turbo + FLUX.1-dev for Ghibli & Illustration
+  const orderedSpaces =
+    style === "realistic"
+      ? [kreaDevSpace, zImagePrimary, fluxDevSpace, zImageAlt, tongyiSpace]
+      : [zImagePrimary, zImageAlt, tongyiSpace, fluxDevSpace, kreaDevSpace];
 
   for (const token of tokens) {
     if (isKeyCoolingDown("hf_zerogpu_img", token)) continue;
 
-    // 1. Z-Image-Turbo mirrors (~6.6s-12s, crisp 1.3MB PNG with exact prompt adherence)
-    const spaceSpecs: Array<{
-      name: string;
-      url: string;
-      ep: string;
-      payload: unknown[];
-      timeout: number;
-    }> = [
-      {
-        name: "hf-z-image-turbo",
-        url: "https://mrfakename-z-image-turbo.hf.space",
-        ep: "generate_image",
-        payload: [prompt, height, width, 9, seed, false],
-        timeout: 22_000,
-      },
-      {
-        name: "hf-z-image-turbo-alt",
-        url: "https://laruss5-z-image-turbo.hf.space",
-        ep: "generate_image",
-        payload: [prompt, height, width, 9, seed, false],
-        timeout: 22_000,
-      },
-      {
-        name: "hf-tongyi-z-image",
-        url: "https://tongyi-mai-z-image-turbo.hf.space",
-        ep: "generate",
-        payload: [prompt, tongyiRes, seed, 8, 3, false, []],
-        timeout: 24_000,
-      },
-      {
-        name: "hf-flux-1-dev",
-        url: "https://black-forest-labs-flux-1-dev.hf.space",
-        ep: "infer",
-        payload: [prompt, seed, false, fluxW, fluxH, 3.5, 22],
-        timeout: 28_000,
-      },
-    ];
-
-    for (const spec of spaceSpecs) {
+    for (const spec of orderedSpaces) {
       const res = await runGradioImageSpace(
         spec.name,
         spec.url,
@@ -461,24 +493,28 @@ async function tryHuggingFaceHqImagePool(
   return { ok: false };
 }
 
-async function tryPollinationsPool(
+async function tryPollinationsKeyedPool(
   prompt: string,
   seed: number,
   aspectRatio: AspectRatio,
-  fallbackUrl?: string
-): Promise<{ ok: true; dataUrl: string } | { ok: false }> {
+  style: ImageStyle
+): Promise<{ ok: true; dataUrl: string; provider: string } | { ok: false }> {
   const { width, height } = getAspectDimensions(aspectRatio);
   const keys = getOrderedKeyPool(
     "pollinations",
     process.env.POLLINATIONS_API_KEY
   );
+  if (keys.length === 0) return { ok: false };
+
+  const models = style === "realistic" ? ["flux", "zimage"] : ["zimage", "flux"];
 
   for (const key of keys) {
-    for (const modelName of ["zimage", "flux"]) {
+    if (isKeyCoolingDown("pollinations", key)) continue;
+    for (const modelName of models) {
       try {
         const genUrl = `https://gen.pollinations.ai/image/${encodeURIComponent(
           prompt
-        )}?width=${width}&height=${height}&model=${modelName}&nologo=true&seed=${seed}`;
+        )}?width=${width}&height=${height}&model=${modelName}&nologo=true&enhance=false&seed=${seed}`;
         const res = await fetchWithTimeout(
           genUrl,
           {
@@ -487,14 +523,15 @@ async function tryPollinationsPool(
               Accept: "image/*,*/*;q=0.8",
             },
           },
-          22_000
+          24_000
         );
         const ct = res.headers.get("content-type") ?? "";
         if (res.ok && ct.startsWith("image/")) {
           const buf = await res.arrayBuffer();
-          if (buf.byteLength > 2000) {
+          if (buf.byteLength > 10_000) {
             return {
               ok: true,
+              provider: `pollinations-${modelName}`,
               dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
             };
           }
@@ -508,105 +545,75 @@ async function tryPollinationsPool(
     }
   }
 
-  // Anonymous fallback on classic endpoint (gentle serialization avoids burst 429s)
-  if (!isEndpointCoolingDown("pollinations_anon")) {
-    const anonUrl =
-      fallbackUrl &&
-      fallbackUrl.startsWith("https://image.pollinations.ai/prompt/") &&
-      fallbackUrl.length < 950
-        ? fallbackUrl
-        : `https://image.pollinations.ai/prompt/${encodeURIComponent(
-            prompt.slice(0, 380)
-          )}?width=${width}&height=${height}&nologo=true&model=flux&seed=${seed}`;
-
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        if (attempt > 0) {
-          await new Promise((r) => setTimeout(r, 900));
-        }
-        const res = await fetchWithTimeout(
-          anonUrl,
-          { headers: { Accept: "image/*,*/*;q=0.8" } },
-          22_000
-        );
-        const ct = res.headers.get("content-type") ?? "";
-        if (res.ok && ct.startsWith("image/")) {
-          const buf = await res.arrayBuffer();
-          if (buf.byteLength > 2000) {
-            return {
-              ok: true,
-              dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
-            };
-          }
-        }
-        if (res.status === 429) {
-          markEndpointCooldown("pollinations_anon", 25_000);
-          break;
-        }
-      } catch {
-        // retry once or proceed to AI Horde
-      }
-    }
-  }
-
   return { ok: false };
 }
 
-async function getFastAnimeHordeModels(): Promise<string[]> {
+async function getStyleHordeModels(style: ImageStyle): Promise<string[]> {
+  const preferred =
+    style === "realistic"
+      ? REALISTIC_HORDE_MODELS
+      : style === "ghibli"
+        ? ANIME_HORDE_MODELS
+        : ILLUSTRATION_HORDE_MODELS;
+
+  const pattern =
+    style === "realistic"
+      ? /juggernaut|albedo|realvis|realistic|epicrealism|cyberrealistic|dreamshaper xl/i
+      : style === "ghibli"
+        ? /pony|anime|counterfeit|any|ghibli|camellia|eimis|duchaiten|elysium/i
+        : /dreamshaper|albedo|pony|deliberate|samkuvshinov|illustration|counterfeit/i;
+
   try {
     const res = await fetchWithTimeout(
       `${AI_HORDE_ENDPOINT}/status/models?type=image`,
       {},
       5_000
     );
-    if (!res.ok) return ANIME_HORDE_MODELS;
+    if (!res.ok) return preferred;
     const online = (await res.json()) as Array<{
       name: string;
       count: number;
       eta: number;
     }>;
     const map = new Map(online.map((m) => [m.name, m]));
-    const fastPreferred = ANIME_HORDE_MODELS.filter((name) => {
+    const fastPreferred = preferred.filter((name) => {
       const m = map.get(name);
-      return m && m.count > 0 && m.eta <= 25;
+      return m && m.count > 0 && m.eta <= 35;
     });
 
-    const animeOnline = online
+    const onlineMatched = online
       .filter(
         (m) =>
           m.count > 0 &&
-          m.eta <= 25 &&
-          /anime|counterfeit|any|dream|ghibli|camellia|eimis|duchaiten|elysium|pony/i.test(
-            m.name
-          ) &&
+          m.eta <= 35 &&
+          pattern.test(m.name) &&
           !/inpaint/i.test(m.name)
       )
       .sort((a, b) => a.eta - b.eta)
       .map((m) => m.name);
 
-    const merged = Array.from(new Set([...fastPreferred, ...animeOnline])).slice(
+    const merged = Array.from(new Set([...fastPreferred, ...onlineMatched])).slice(
       0,
       8
     );
 
-    return merged.length > 0 ? merged : ANIME_HORDE_MODELS;
+    return merged.length > 0 ? merged : preferred;
   } catch {
-    return ANIME_HORDE_MODELS;
+    return preferred;
   }
 }
 
-async function submitAnimeHordeJob(
+async function submitStyleHordeJob(
   prompt: string,
   seed: number,
-  aspectRatio: AspectRatio
+  aspectRatio: AspectRatio,
+  style: ImageStyle
 ): Promise<string | null> {
   const keys = getOrderedKeyPool("horde", process.env.AI_HORDE_API_KEY);
   const apiKey = keys[0] || "0000000000";
   const { hordeWidth, hordeHeight } = getAspectDimensions(aspectRatio);
-  const models = await getFastAnimeHordeModels();
-
-  const negative =
-    "ugly, deformed, distorted, mutated, extra limbs, extra fingers, bad anatomy, 3d render, photorealistic, blurry, low quality, cropped, text, watermark, signature";
+  const models = await getStyleHordeModels(style);
+  const negative = IMAGE_STYLES[style].negativePrompt;
 
   await acquireHordeSubmitSlot();
 
@@ -618,18 +625,18 @@ async function submitAnimeHordeJob(
         headers: {
           "Content-Type": "application/json",
           apikey: apiKey,
-          "Client-Agent": "MindHerbsGhibliStudio:3.0:web",
+          "Client-Agent": "MindHerbsImageStudio:4.0:web",
         },
         body: JSON.stringify({
-          prompt: `${prompt}, anime masterpiece ### ${negative}`.slice(0, 950),
+          prompt: `${prompt} ### ${negative}`.slice(0, 1050),
           params: {
             width: hordeWidth,
             height: hordeHeight,
-            steps: 20,
+            steps: 26,
             n: 1,
             sampler_name: "k_dpmpp_2m",
             karras: true,
-            cfg_scale: 7.5,
+            cfg_scale: style === "realistic" ? 6.5 : 7.5,
             seed: String(seed),
           },
           models,
@@ -649,45 +656,83 @@ async function submitAnimeHordeJob(
   }
 }
 
-function createGhibliSvgKeyframeDataUrl(
+async function tryPollinationsAnonymousFallback(
   prompt: string,
   seed: number,
-  aspectRatio: AspectRatio
+  aspectRatio: AspectRatio,
+  fallbackUrl?: string
+): Promise<{ ok: true; dataUrl: string } | { ok: false }> {
+  if (isEndpointCoolingDown("pollinations_anon")) {
+    return { ok: false };
+  }
+  const { width, height } = getAspectDimensions(aspectRatio);
+  const anonUrl =
+    fallbackUrl &&
+    fallbackUrl.startsWith("https://image.pollinations.ai/prompt/") &&
+    fallbackUrl.length < 950
+      ? fallbackUrl
+      : `https://image.pollinations.ai/prompt/${encodeURIComponent(
+          prompt.slice(0, 420)
+        )}?width=${width}&height=${height}&nologo=true&seed=${seed}`;
+
+  try {
+    const res = await fetchWithTimeout(
+      anonUrl,
+      { headers: { Accept: "image/*,*/*;q=0.8" } },
+      22_000
+    );
+    const ct = res.headers.get("content-type") ?? "";
+    if (res.ok && ct.startsWith("image/")) {
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength > 12_000) {
+        return {
+          ok: true,
+          dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
+        };
+      }
+    }
+    if (res.status === 429) {
+      markEndpointCooldown("pollinations_anon", 30_000);
+    }
+  } catch {
+    // fall through cleanly
+  }
+
+  return { ok: false };
+}
+
+function createStyledSvgFallback(
+  prompt: string,
+  seed: number,
+  aspectRatio: AspectRatio,
+  style: ImageStyle
 ): string {
   const { width, height } = getAspectDimensions(aspectRatio);
-  const palettes = [
-    ["#102542", "#1e4e79", "#f4a261", "#a8e6cf"],
-    ["#1b2a4a", "#3d5a80", "#f2cc8f", "#81b29a"],
-    ["#1f2041", "#4b3f72", "#ffc857", "#64dfdf"],
-    ["#143642", "#28666e", "#f3b700", "#b5e48c"],
-  ];
-  const [skyTop, skyMid, sun, meadow] =
-    palettes[Math.abs(seed) % palettes.length];
   const safeExcerpt = prompt
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .slice(0, 64);
+    .slice(0, 68);
+
+  const palette =
+    style === "realistic"
+      ? ["#0f172a", "#1e293b", "#f59e0b", "#64748b"]
+      : style === "ghibli"
+        ? ["#102542", "#1e4e79", "#f4a261", "#a8e6cf"]
+        : ["#1f2041", "#4b3f72", "#e07a5f", "#81b29a"];
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
     <defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${skyTop}"/>
-        <stop offset="60%" stop-color="${skyMid}"/>
-        <stop offset="100%" stop-color="${sun}" stop-opacity="0.45"/>
+      <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${palette[0]}"/>
+        <stop offset="65%" stop-color="${palette[1]}"/>
+        <stop offset="100%" stop-color="${palette[2]}" stop-opacity="0.4"/>
       </linearGradient>
-      <radialGradient id="sunGlow" cx="0.68" cy="0.32" r="0.38">
-        <stop offset="0%" stop-color="${sun}" stop-opacity="0.85"/>
-        <stop offset="100%" stop-color="${sun}" stop-opacity="0"/>
-      </radialGradient>
     </defs>
-    <rect width="${width}" height="${height}" fill="url(#sky)"/>
-    <rect width="${width}" height="${height}" fill="url(#sunGlow)"/>
-    <ellipse cx="${width * 0.25}" cy="${height * 0.22}" rx="${width * 0.16}" ry="${height * 0.06}" fill="#ffffff" opacity="0.16"/>
-    <ellipse cx="${width * 0.72}" cy="${height * 0.18}" rx="${width * 0.18}" ry="${height * 0.07}" fill="#ffffff" opacity="0.14"/>
-    <path d="M0 ${height * 0.72} Q${width * 0.3} ${height * 0.6} ${width * 0.65} ${height * 0.68} T${width} ${height * 0.62} L${width} ${height} L0 ${height} Z" fill="${meadow}" opacity="0.35"/>
-    <path d="M0 ${height * 0.8} Q${width * 0.35} ${height * 0.72} ${width * 0.75} ${height * 0.78} T${width} ${height * 0.74} L${width} ${height} L0 ${height} Z" fill="#16302b" opacity="0.72"/>
-    <text x="${width / 2}" y="${height * 0.48}" text-anchor="middle" fill="#f8fafc" opacity="0.55" font-family="sans-serif" font-size="18">${safeExcerpt}...</text>
+    <rect width="${width}" height="${height}" fill="url(#bg)"/>
+    <circle cx="${width * 0.65}" cy="${height * 0.34}" r="${Math.min(width, height) * 0.22}" fill="${palette[2]}" opacity="0.22"/>
+    <path d="M0 ${height * 0.74} Q${width * 0.35} ${height * 0.62} ${width * 0.72} ${height * 0.7} T${width} ${height * 0.65} L${width} ${height} L0 ${height} Z" fill="${palette[3]}" opacity="0.35"/>
+    <text x="${width / 2}" y="${height * 0.5}" text-anchor="middle" fill="#f8fafc" opacity="0.65" font-family="sans-serif" font-size="18">${safeExcerpt}...</text>
   </svg>`;
 
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
@@ -699,14 +744,24 @@ export async function POST(request: Request) {
     const parsed = postSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Invalid scene image request." },
+        { error: "Invalid image generation request." },
         { status: 400 }
       );
     }
 
-    const { imageUrl, prompt, characterBible, seed = 42, aspectRatio } =
-      parsed.data;
-    const enforcedPrompt = buildEnforcedGhibliPrompt(prompt, characterBible);
+    const {
+      fallbackUrl,
+      prompt,
+      subjectAnchor,
+      style,
+      seed = 42,
+      aspectRatio,
+    } = parsed.data;
+    const enforcedPrompt = buildEnforcedStyledPrompt(
+      prompt,
+      subjectAnchor,
+      style
+    );
 
     // 1. Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)
     const cf = await tryCloudflareWorkersAi(enforcedPrompt, seed, aspectRatio);
@@ -718,7 +773,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Fal.ai (FLUX.1-schnell, optional free credits key)
+    // 2. Fal.ai FLUX.1-dev
     const fal = await tryFalImagePool(enforcedPrompt, seed, aspectRatio);
     if (fal.ok) {
       return NextResponse.json({
@@ -728,7 +783,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // 3. SiliconFlow (FLUX.1-schnell, optional cardless free credits key)
+    // 3. SiliconFlow FLUX.1-dev
     const sf = await trySiliconFlowImagePool(enforcedPrompt, seed, aspectRatio);
     if (sf.ok) {
       return NextResponse.json({
@@ -738,11 +793,27 @@ export async function POST(request: Request) {
       });
     }
 
-    // 4. Hugging Face HQ Spaces (Z-Image-Turbo / FLUX.1-dev)
+    // 4. Pollinations Keyed (gen.pollinations.ai FLUX / Z-Image)
+    const polKeyed = await tryPollinationsKeyedPool(
+      enforcedPrompt,
+      seed,
+      aspectRatio,
+      style
+    );
+    if (polKeyed.ok) {
+      return NextResponse.json({
+        status: "done",
+        provider: polKeyed.provider,
+        dataUrl: polKeyed.dataUrl,
+      });
+    }
+
+    // 5. Hugging Face HQ ZeroGPU Spaces (FLUX.1-Krea-dev / Z-Image-Turbo / FLUX.1-dev)
     const hf = await tryHuggingFaceHqImagePool(
       enforcedPrompt,
       seed,
-      aspectRatio
+      aspectRatio,
+      style
     );
     if (hf.ok) {
       return NextResponse.json({
@@ -752,49 +823,56 @@ export async function POST(request: Request) {
       });
     }
 
-    // 5. Pollinations AI (keyed zimage/flux first, anonymous fallback)
-    const pol = await tryPollinationsPool(
+    // 6. AI Horde High-Res Style-Matched SDXL/1.5 (zero low-res distortion)
+    const jobId = await submitStyleHordeJob(
       enforcedPrompt,
       seed,
       aspectRatio,
-      imageUrl
+      style
     );
-    if (pol.ok) {
-      return NextResponse.json({
-        status: "done",
-        provider: "pollinations-zimage",
-        dataUrl: pol.dataUrl,
-      });
-    }
-
-    // 6. AI Horde (strictly anime-tuned checkpoints)
-    const jobId = await submitAnimeHordeJob(enforcedPrompt, seed, aspectRatio);
     if (jobId) {
       return NextResponse.json({
         status: "pending",
-        provider: "horde-anime",
+        provider: `horde-${style}`,
         jobId,
         fallbackPrompt: enforcedPrompt,
         seed,
         aspectRatio,
+        style,
       });
     }
 
-    // 7. Guaranteed valid Ghibli frame safety net (zero error ever!)
+    // 7. Pollinations Anonymous Fallback
+    const polAnon = await tryPollinationsAnonymousFallback(
+      enforcedPrompt,
+      seed,
+      aspectRatio,
+      fallbackUrl
+    );
+    if (polAnon.ok) {
+      return NextResponse.json({
+        status: "done",
+        provider: "pollinations-anon",
+        dataUrl: polAnon.dataUrl,
+      });
+    }
+
+    // 8. Guaranteed Styled Safety Net
     return NextResponse.json({
       status: "done",
-      provider: "ghibli-fallback",
-      dataUrl: createGhibliSvgKeyframeDataUrl(enforcedPrompt, seed, aspectRatio),
+      provider: "mindherbs-fallback",
+      dataUrl: createStyledSvgFallback(enforcedPrompt, seed, aspectRatio, style),
     });
   } catch (err) {
-    console.warn("[/api/scene-image] Using Ghibli frame safety net:", err);
+    console.warn("[/api/scene-image] Using safety net:", err);
     return NextResponse.json({
       status: "done",
-      provider: "ghibli-fallback",
-      dataUrl: createGhibliSvgKeyframeDataUrl(
-        "Studio Ghibli scenic meadow",
+      provider: "mindherbs-fallback",
+      dataUrl: createStyledSvgFallback(
+        "MindHerbs AI Artwork",
         42,
-        "16:9"
+        "16:9",
+        "realistic"
       ),
     });
   }
@@ -805,19 +883,43 @@ export async function GET(request: Request) {
   const jobId = searchParams.get("jobId");
   const proxyUrl = searchParams.get("proxyUrl");
   const fallbackOnly = searchParams.get("fallback") === "1";
-  const fallbackPrompt = searchParams.get("prompt") ?? "Studio Ghibli meadow";
+  const fallbackPrompt = searchParams.get("prompt") ?? "MindHerbs scenic artwork";
   const aspectRatio =
     searchParams.get("aspectRatio") === "9:16" ? "9:16" : "16:9";
+  const styleParam = searchParams.get("style");
+  const style: ImageStyle =
+    styleParam === "ghibli" || styleParam === "illustration"
+      ? styleParam
+      : "realistic";
   const seed = Number(searchParams.get("seed")) || 42;
 
   try {
     if (fallbackOnly) {
+      // One last shot at anonymous Pollinations before clean styled fallback
+      const polAnon = await tryPollinationsAnonymousFallback(
+        fallbackPrompt,
+        seed,
+        aspectRatio
+      );
+      if (polAnon.ok) {
+        return NextResponse.json({
+          status: "done",
+          provider: "pollinations-anon",
+          dataUrl: polAnon.dataUrl,
+        });
+      }
       return NextResponse.json({
         status: "done",
-        provider: "ghibli-fallback",
-        dataUrl: createGhibliSvgKeyframeDataUrl(fallbackPrompt, seed, aspectRatio),
+        provider: "mindherbs-fallback",
+        dataUrl: createStyledSvgFallback(
+          fallbackPrompt,
+          seed,
+          aspectRatio,
+          style
+        ),
       });
     }
+
     if (proxyUrl) {
       if (!isAllowedProxyUrl(proxyUrl)) {
         return NextResponse.json(
@@ -856,10 +958,11 @@ export async function GET(request: Request) {
       if (!/^[a-zA-Z0-9-]{8,64}$/.test(jobId)) {
         return NextResponse.json({
           status: "done",
-          dataUrl: createGhibliSvgKeyframeDataUrl(
+          dataUrl: createStyledSvgFallback(
             fallbackPrompt,
             seed,
-            aspectRatio
+            aspectRatio,
+            style
           ),
         });
       }
@@ -872,10 +975,11 @@ export async function GET(request: Request) {
       if (!checkRes.ok) {
         return NextResponse.json({
           status: "done",
-          dataUrl: createGhibliSvgKeyframeDataUrl(
+          dataUrl: createStyledSvgFallback(
             fallbackPrompt,
             seed,
-            aspectRatio
+            aspectRatio,
+            style
           ),
         });
       }
@@ -890,10 +994,11 @@ export async function GET(request: Request) {
       if (checkData.faulted || checkData.is_possible === false) {
         return NextResponse.json({
           status: "done",
-          dataUrl: createGhibliSvgKeyframeDataUrl(
+          dataUrl: createStyledSvgFallback(
             fallbackPrompt,
             seed,
-            aspectRatio
+            aspectRatio,
+            style
           ),
         });
       }
@@ -913,10 +1018,11 @@ export async function GET(request: Request) {
       if (!statusRes.ok) {
         return NextResponse.json({
           status: "done",
-          dataUrl: createGhibliSvgKeyframeDataUrl(
+          dataUrl: createStyledSvgFallback(
             fallbackPrompt,
             seed,
-            aspectRatio
+            aspectRatio,
+            style
           ),
         });
       }
@@ -929,15 +1035,28 @@ export async function GET(request: Request) {
       if (!imgUrl) {
         return NextResponse.json({
           status: "done",
-          dataUrl: createGhibliSvgKeyframeDataUrl(
+          dataUrl: createStyledSvgFallback(
             fallbackPrompt,
             seed,
-            aspectRatio
+            aspectRatio,
+            style
           ),
         });
       }
 
       if (imgUrl.startsWith("http")) {
+        // Fetch upstream bytes directly so canvas JPEG conversion never faces cross-origin restrictions
+        const upstreamImg = await fetchWithTimeout(imgUrl, {}, 15_000).catch(
+          () => null
+        );
+        if (upstreamImg?.ok) {
+          const buf = await upstreamImg.arrayBuffer();
+          const ct = upstreamImg.headers.get("content-type") ?? "image/webp";
+          return NextResponse.json({
+            status: "done",
+            dataUrl: `data:${ct};base64,${Buffer.from(buf).toString("base64")}`,
+          });
+        }
         return NextResponse.json({
           status: "done",
           proxyUrl: `/api/scene-image?proxyUrl=${encodeURIComponent(imgUrl)}`,
@@ -958,7 +1077,12 @@ export async function GET(request: Request) {
   } catch {
     return NextResponse.json({
       status: "done",
-      dataUrl: createGhibliSvgKeyframeDataUrl(fallbackPrompt, seed, aspectRatio),
+      dataUrl: createStyledSvgFallback(
+        fallbackPrompt,
+        seed,
+        aspectRatio,
+        style
+      ),
     });
   }
 }

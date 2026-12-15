@@ -16,17 +16,10 @@ const inter = localFont({
   display: "swap",
 });
 
-const outfit = localFont({
-  src: "./fonts/outfit-latin.woff2",
-  variable: "--font-outfit",
-  weight: "400 700",
-  display: "swap",
-});
-
 export const metadata: Metadata = {
-  title: "MindHerbs AI Video Generator",
+  title: "MindHerbs AI Image Generator",
   description:
-    "Create animated video clips and illustrated stories in seconds with AI-directed scenes, natural Gemini voiceover, and optional styled subtitles.",
+    "Create ultra-detailed Realistic Photos, Studio Ghibli Anime artwork, and modern Illustrations in seconds with high-accuracy AI prompts and crisp JPG downloads.",
 };
 
 export default function RootLayout({
@@ -37,9 +30,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${plusJakartaSans.variable} ${inter.variable} ${outfit.variable} dark h-full antialiased`}
+      className={`${plusJakartaSans.variable} ${inter.variable} dark h-full antialiased`}
     >
-      <body className="min-h-full bg-[#131314] font-sans text-[#E3E3E3] selection:bg-[#4285F4]/30 selection:text-white flex flex-col">
+      <body className="flex min-h-full flex-col bg-[#131314] font-sans text-[#E3E3E3] selection:bg-[#4285F4]/30 selection:text-white">
         {children}
       </body>
     </html>
